@@ -4,26 +4,14 @@ server:
 spring:
   application:
     name: short-link-aggregation
-  datasource:
-    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
-    url: jdbc:shardingsphere:classpath:shardingsphere-config-${database.env:dev}.yaml
   data:
     redis:
       host: 127.0.0.1
       port: 6379
-      password: 123456
   mvc:
     view:
       prefix: /templates/
       suffix: .html
-  cloud:
-    nacos:
-      discovery:
-        server-addr: 127.0.0.1:8848
-
-aggregation:
-  remote-url: http://127.0.0.1:${server.port}
-
 short-link:
   group:
     max-num: 20
@@ -32,7 +20,7 @@ short-link:
     time-window: 1
     max-access-count: 20
   domain:
-    default: nurl.ink:8003
+    default: ${SHORT_LINK_DOMAIN:nurl.ink:8003}
   demo-mode:
     enable: false
     blacklist:

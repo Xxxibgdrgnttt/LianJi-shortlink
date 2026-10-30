@@ -51,7 +51,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "    AND tl.gid = #{param.gid} " +
             "    AND tl.del_flag = '0' " +
             "    AND tl.enable_status = #{param.enableStatus} " +
-            "    AND tlal.create_time BETWEEN #{param.startDate} and #{param.endDate} " +
+            "    AND tlal.create_time BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') " +
             "GROUP BY " +
             "    tlal.full_short_url, tl.gid, tlal.ip " +
             "ORDER BY " +
@@ -72,7 +72,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "    tl.gid = #{param.gid} " +
             "    AND tl.del_flag = '0' " +
             "    AND tl.enable_status = '0' " +
-            "    AND tlal.create_time BETWEEN #{param.startDate} and #{param.endDate} " +
+            "    AND tlal.create_time BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') " +
             "GROUP BY " +
             "    tl.gid, tlal.ip " +
             "ORDER BY " +
@@ -89,7 +89,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "FROM ( " +
             "    SELECT " +
             "        CASE WHEN COUNT(DISTINCT DATE(tlal.create_time)) > 1 THEN 1 ELSE 0 END AS old_user, " +
-            "        CASE WHEN COUNT(DISTINCT DATE(tlal.create_time)) = 1 AND MAX(tlal.create_time) >= #{param.startDate} AND MAX(tlal.create_time) <= #{param.endDate} THEN 1 ELSE 0 END AS new_user " +
+            "        CASE WHEN COUNT(DISTINCT DATE(tlal.create_time)) = 1 AND MAX(tlal.create_time) BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') THEN 1 ELSE 0 END AS new_user " +
             "    FROM " +
             "        t_link tl INNER JOIN " +
             "        t_link_access_logs tlal ON tl.full_short_url = tlal.full_short_url " +
@@ -110,7 +110,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "SELECT " +
             "    tlal.user, " +
             "    CASE " +
-            "        WHEN MIN(tlal.create_time) BETWEEN #{startDate} AND #{endDate} THEN '新访客' " +
+            "        WHEN MIN(tlal.create_time) BETWEEN #{startDate} AND CONCAT(#{endDate}, ' 23:59:59') THEN '新访客' " +
             "        ELSE '老访客' " +
             "    END AS uvType " +
             "FROM " +
@@ -144,7 +144,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "SELECT " +
             "    tlal.user, " +
             "    CASE " +
-            "        WHEN MIN(tlal.create_time) BETWEEN #{startDate} AND #{endDate} THEN '新访客' " +
+            "        WHEN MIN(tlal.create_time) BETWEEN #{startDate} AND CONCAT(#{endDate}, ' 23:59:59') THEN '新访客' " +
             "        ELSE '老访客' " +
             "    END AS uvType " +
             "FROM " +
@@ -183,7 +183,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "    AND tl.gid = #{param.gid} " +
             "    AND tl.del_flag = '0' " +
             "    AND tl.enable_status = #{param.enableStatus} " +
-            "    AND tlal.create_time BETWEEN #{param.startDate} and #{param.endDate} " +
+            "    AND tlal.create_time BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') " +
             "GROUP BY " +
             "    tlal.full_short_url, tl.gid;")
     LinkAccessStatsDO findPvUvUidStatsByShortLink(@Param("param") ShortLinkStatsReqDTO requestParam);
@@ -202,7 +202,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "    tl.gid = #{param.gid} " +
             "    AND tl.del_flag = '0' " +
             "    AND tl.enable_status = '0' " +
-            "    AND tlal.create_time BETWEEN #{param.startDate} and #{param.endDate} " +
+            "    AND tlal.create_time BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') " +
             "GROUP BY " +
             "    tl.gid;")
     LinkAccessStatsDO findPvUvUidStatsByGroup(@Param("param") ShortLinkGroupStatsReqDTO requestParam);
@@ -216,7 +216,7 @@ public interface LinkAccessLogsMapper extends BaseMapper<LinkAccessLogsDO> {
             "    tl.gid = #{param.gid} " +
             "    AND tl.del_flag = '0' " +
             "    AND tl.enable_status = '0' " +
-            "    AND tlal.create_time BETWEEN #{param.startDate} and #{param.endDate} " +
+            "    AND tlal.create_time BETWEEN #{param.startDate} AND CONCAT(#{param.endDate}, ' 23:59:59') " +
             "ORDER BY " +
             "    tlal.create_time DESC")
     IPage<LinkAccessLogsDO> selectGroupPage(@Param("param") ShortLinkGroupStatsAccessRecordReqDTO requestParam);

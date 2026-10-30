@@ -17,6 +17,7 @@
 
 package com.nageoffer.shortlink.admin.service.impl;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -24,9 +25,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.nageoffer.shortlink.admin.common.biz.user.UserContext;
 import com.nageoffer.shortlink.admin.common.convention.exception.ServiceException;
 import com.nageoffer.shortlink.admin.common.convention.result.Result;
+import com.nageoffer.shortlink.admin.common.convention.result.Results;
 import com.nageoffer.shortlink.admin.dao.entity.GroupDO;
 import com.nageoffer.shortlink.admin.dao.mapper.GroupMapper;
-import com.nageoffer.shortlink.admin.remote.ShortLinkActualRemoteService;
 import com.nageoffer.shortlink.admin.remote.dto.req.ShortLinkRecycleBinPageReqDTO;
 import com.nageoffer.shortlink.admin.remote.dto.resp.ShortLinkPageRespDTO;
 import com.nageoffer.shortlink.admin.service.RecycleBinService;
@@ -43,7 +44,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RecycleBinServiceImpl implements RecycleBinService {
 
-    private final ShortLinkActualRemoteService shortLinkActualRemoteService;
+    private final com.nageoffer.shortlink.project.service.RecycleBinService projectRecycleBinService;
     private final GroupMapper groupMapper;
 
     @Override
@@ -56,6 +57,23 @@ public class RecycleBinServiceImpl implements RecycleBinService {
             throw new ServiceException("用户无分组信息");
         }
         requestParam.setGidList(groupDOList.stream().map(GroupDO::getGid).toList());
-        return shortLinkActualRemoteService.pageRecycleBinShortLink(requestParam.getGidList(), requestParam.getCurrent(), requestParam.getSize());
+        var projectRequest = new com.nageoffer.shortlink.project.dto.req.ShortLinkRecycleBinPageReqDTO();
+        projectRequest.setGidList(requestParam.getGidList());
+        projectRequest.setCurrent(requestParam.getCurrent());
+        projectRequest.setSize(requestParam.getSize());
+
+        var projectPage = projectRecycleBinService.pageShortLink(projectRequest);
+
+        var resultPage = new Page<ShortLinkPageRespDTO>(
+                projectPage.getCurrent(),
+                projectPage.getSize(),
+                projectPage.getTotal()
+        );
+        resultPage.setRecords(BeanUtil.copyToList(
+                projectPage.getRecords(),
+                ShortLinkPageRespDTO.class
+        ));
+
+        return Results.success(resultPage);
     }
 }

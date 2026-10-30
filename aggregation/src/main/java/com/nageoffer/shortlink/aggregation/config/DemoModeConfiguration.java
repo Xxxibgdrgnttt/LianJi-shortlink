@@ -17,7 +17,7 @@
 
 package com.nageoffer.shortlink.aggregation.config;
 
-import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson2.JSON;
 import com.nageoffer.shortlink.admin.common.convention.result.Result;
 import com.nageoffer.shortlink.admin.common.convention.result.Results;
 import jakarta.annotation.Nullable;

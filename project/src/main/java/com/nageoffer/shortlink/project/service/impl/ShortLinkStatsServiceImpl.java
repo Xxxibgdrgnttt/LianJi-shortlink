@@ -215,10 +215,19 @@ public class ShortLinkStatsServiceImpl implements ShortLinkStatsService {
                         .map(Object::toString)
                         .orElse("0")
         );
+        int pv = Optional.ofNullable(pvUvUidStatsByShortLink)
+                .map(LinkAccessStatsDO::getPv)
+                .orElse(0);
+        int uv = Optional.ofNullable(pvUvUidStatsByShortLink)
+                .map(LinkAccessStatsDO::getUv)
+                .orElse(0);
+        int uip = Optional.ofNullable(pvUvUidStatsByShortLink)
+                .map(LinkAccessStatsDO::getUip)
+                .orElse(0);
         int uvSum = oldUserCnt + newUserCnt;
-        double oldRatio = (double) oldUserCnt / uvSum;
+        double oldRatio = uvSum == 0 ? 0 : (double) oldUserCnt / uvSum;
         double actualOldRatio = Math.round(oldRatio * 100.0) / 100.0;
-        double newRatio = (double) newUserCnt / uvSum;
+        double newRatio = uvSum == 0 ? 0 : (double) newUserCnt / uvSum;
         double actualNewRatio = Math.round(newRatio * 100.0) / 100.0;
         ShortLinkStatsUvRespDTO newUvRespDTO = ShortLinkStatsUvRespDTO.builder()
                 .uvType("newUser")
@@ -265,9 +274,9 @@ public class ShortLinkStatsServiceImpl implements ShortLinkStatsService {
             networkStats.add(networkRespDTO);
         });
         return ShortLinkStatsRespDTO.builder()
-                .pv(pvUvUidStatsByShortLink.getPv())
-                .uv(pvUvUidStatsByShortLink.getUv())
-                .uip(pvUvUidStatsByShortLink.getUip())
+                .pv(pv)
+                .uv(uv)
+                .uip(uip)
                 .daily(daily)
                 .localeCnStats(localeCnStats)
                 .hourStats(hourStats)
@@ -429,10 +438,19 @@ public class ShortLinkStatsServiceImpl implements ShortLinkStatsService {
                     .build();
             networkStats.add(networkRespDTO);
         });
+        int groupPv = Optional.ofNullable(pvUvUidStatsByGroup)
+                .map(LinkAccessStatsDO::getPv)
+                .orElse(0);
+        int groupUv = Optional.ofNullable(pvUvUidStatsByGroup)
+                .map(LinkAccessStatsDO::getUv)
+                .orElse(0);
+        int groupUip = Optional.ofNullable(pvUvUidStatsByGroup)
+                .map(LinkAccessStatsDO::getUip)
+                .orElse(0);
         return ShortLinkStatsRespDTO.builder()
-                .pv(pvUvUidStatsByGroup.getPv())
-                .uv(pvUvUidStatsByGroup.getUv())
-                .uip(pvUvUidStatsByGroup.getUip())
+                .pv(groupPv)
+                .uv(groupUv)
+                .uip(groupUip)
                 .daily(daily)
                 .localeCnStats(localeCnStats)
                 .hourStats(hourStats)

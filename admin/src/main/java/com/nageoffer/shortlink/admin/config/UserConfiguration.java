@@ -19,6 +19,7 @@ package com.nageoffer.shortlink.admin.config;
 
 import com.nageoffer.shortlink.admin.common.biz.user.UserFlowRiskControlFilter;
 import com.nageoffer.shortlink.admin.common.biz.user.UserTransmitFilter;
+import com.nageoffer.shortlink.admin.common.biz.user.TokenValidateFilter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -31,6 +32,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  */
 @Configuration
 public class UserConfiguration {
+
+    @Bean
+    public FilterRegistrationBean<TokenValidateFilter> tokenValidateFilter(StringRedisTemplate stringRedisTemplate) {
+        FilterRegistrationBean<TokenValidateFilter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(new TokenValidateFilter(stringRedisTemplate));
+        registration.addUrlPatterns("/*");
+        registration.setOrder(-100);
+        return registration;
+    }
 
     /**
      * 用户信息传递过滤器

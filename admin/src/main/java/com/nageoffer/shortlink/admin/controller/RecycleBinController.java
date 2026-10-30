@@ -17,13 +17,13 @@
 
 package com.nageoffer.shortlink.admin.controller;
 
+import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.nageoffer.shortlink.admin.common.convention.result.Result;
 import com.nageoffer.shortlink.admin.common.convention.result.Results;
 import com.nageoffer.shortlink.admin.dto.req.RecycleBinRecoverReqDTO;
 import com.nageoffer.shortlink.admin.dto.req.RecycleBinRemoveReqDTO;
 import com.nageoffer.shortlink.admin.dto.req.RecycleBinSaveReqDTO;
-import com.nageoffer.shortlink.admin.remote.ShortLinkActualRemoteService;
 import com.nageoffer.shortlink.admin.remote.dto.req.ShortLinkRecycleBinPageReqDTO;
 import com.nageoffer.shortlink.admin.remote.dto.resp.ShortLinkPageRespDTO;
 import com.nageoffer.shortlink.admin.service.RecycleBinService;
@@ -42,14 +42,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecycleBinController {
 
     private final RecycleBinService recycleBinService;
-    private final ShortLinkActualRemoteService shortLinkActualRemoteService;
+    private final com.nageoffer.shortlink.project.service.RecycleBinService projectRecycleBinService;
 
     /**
      * 保存回收站
      */
     @PostMapping("/api/short-link/admin/v1/recycle-bin/save")
     public Result<Void> saveRecycleBin(@RequestBody RecycleBinSaveReqDTO requestParam) {
-        shortLinkActualRemoteService.saveRecycleBin(requestParam);
+        projectRecycleBinService.saveRecycleBin(
+                BeanUtil.toBean(
+                        requestParam,
+                        com.nageoffer.shortlink.project.dto.req.RecycleBinSaveReqDTO.class
+                )
+        );
         return Results.success();
     }
 
@@ -66,7 +71,12 @@ public class RecycleBinController {
      */
     @PostMapping("/api/short-link/admin/v1/recycle-bin/recover")
     public Result<Void> recoverRecycleBin(@RequestBody RecycleBinRecoverReqDTO requestParam) {
-        shortLinkActualRemoteService.recoverRecycleBin(requestParam);
+        projectRecycleBinService.recoverRecycleBin(
+                BeanUtil.toBean(
+                        requestParam,
+                        com.nageoffer.shortlink.project.dto.req.RecycleBinRecoverReqDTO.class
+                )
+        );
         return Results.success();
     }
 
@@ -75,7 +85,12 @@ public class RecycleBinController {
      */
     @PostMapping("/api/short-link/admin/v1/recycle-bin/remove")
     public Result<Void> removeRecycleBin(@RequestBody RecycleBinRemoveReqDTO requestParam) {
-        shortLinkActualRemoteService.removeRecycleBin(requestParam);
+        projectRecycleBinService.removeRecycleBin(
+                BeanUtil.toBean(
+                        requestParam,
+                        com.nageoffer.shortlink.project.dto.req.RecycleBinRemoveReqDTO.class
+                )
+        );
         return Results.success();
     }
 }

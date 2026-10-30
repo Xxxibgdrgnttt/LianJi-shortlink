@@ -17,9 +17,11 @@
 
 package com.nageoffer.shortlink.admin.controller;
 
+import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nageoffer.shortlink.admin.common.convention.result.Result;
-import com.nageoffer.shortlink.admin.remote.ShortLinkActualRemoteService;
+import com.nageoffer.shortlink.admin.common.convention.result.Results;
 import com.nageoffer.shortlink.admin.remote.dto.req.ShortLinkGroupStatsAccessRecordReqDTO;
 import com.nageoffer.shortlink.admin.remote.dto.req.ShortLinkGroupStatsReqDTO;
 import com.nageoffer.shortlink.admin.remote.dto.req.ShortLinkStatsAccessRecordReqDTO;
@@ -38,20 +40,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ShortLinkStatsController {
 
-    private final ShortLinkActualRemoteService shortLinkActualRemoteService;
+    private final ObjectMapper objectMapper;
+    private final com.nageoffer.shortlink.project.service.ShortLinkStatsService projectShortLinkStatsService;
 
     /**
      * 访问单个短链接指定时间内监控数据
      */
     @GetMapping("/api/short-link/admin/v1/stats")
     public Result<ShortLinkStatsRespDTO> shortLinkStats(ShortLinkStatsReqDTO requestParam) {
-        return shortLinkActualRemoteService.oneShortLinkStats(
-                requestParam.getFullShortUrl(),
-                requestParam.getGid(),
-                requestParam.getEnableStatus(),
-                requestParam.getStartDate(),
-                requestParam.getEndDate()
+        var projectRequest = objectMapper.convertValue(
+                requestParam,
+                com.nageoffer.shortlink.project.dto.req.ShortLinkStatsReqDTO.class
         );
+        var projectStats = projectShortLinkStatsService.oneShortLinkStats(projectRequest);
+        return Results.success(objectMapper.convertValue(projectStats, ShortLinkStatsRespDTO.class));
     }
 
     /**
@@ -59,11 +61,12 @@ public class ShortLinkStatsController {
      */
     @GetMapping("/api/short-link/admin/v1/stats/group")
     public Result<ShortLinkStatsRespDTO> groupShortLinkStats(ShortLinkGroupStatsReqDTO requestParam) {
-        return shortLinkActualRemoteService.groupShortLinkStats(
-                requestParam.getGid(),
-                requestParam.getStartDate(),
-                requestParam.getEndDate()
+        var projectRequest = objectMapper.convertValue(
+                requestParam,
+                com.nageoffer.shortlink.project.dto.req.ShortLinkGroupStatsReqDTO.class
         );
+        var projectStats = projectShortLinkStatsService.groupShortLinkStats(projectRequest);
+        return Results.success(objectMapper.convertValue(projectStats, ShortLinkStatsRespDTO.class));
     }
 
     /**
@@ -71,15 +74,21 @@ public class ShortLinkStatsController {
      */
     @GetMapping("/api/short-link/admin/v1/stats/access-record")
     public Result<Page<ShortLinkStatsAccessRecordRespDTO>> shortLinkStatsAccessRecord(ShortLinkStatsAccessRecordReqDTO requestParam) {
-        return shortLinkActualRemoteService.shortLinkStatsAccessRecord(
-                requestParam.getFullShortUrl(),
-                requestParam.getGid(),
-                requestParam.getStartDate(),
-                requestParam.getEndDate(),
-                requestParam.getEnableStatus(),
-                requestParam.getCurrent(),
-                requestParam.getSize()
+        var projectRequest = objectMapper.convertValue(
+                requestParam,
+                com.nageoffer.shortlink.project.dto.req.ShortLinkStatsAccessRecordReqDTO.class
         );
+        var projectPage = projectShortLinkStatsService.shortLinkStatsAccessRecord(projectRequest);
+        var resultPage = new Page<ShortLinkStatsAccessRecordRespDTO>(
+                projectPage.getCurrent(),
+                projectPage.getSize(),
+                projectPage.getTotal()
+        );
+        resultPage.setRecords(BeanUtil.copyToList(
+                projectPage.getRecords(),
+                ShortLinkStatsAccessRecordRespDTO.class
+        ));
+        return Results.success(resultPage);
     }
 
     /**
@@ -87,12 +96,20 @@ public class ShortLinkStatsController {
      */
     @GetMapping("/api/short-link/admin/v1/stats/access-record/group")
     public Result<Page<ShortLinkStatsAccessRecordRespDTO>> groupShortLinkStatsAccessRecord(ShortLinkGroupStatsAccessRecordReqDTO requestParam) {
-        return shortLinkActualRemoteService.groupShortLinkStatsAccessRecord(
-                requestParam.getGid(),
-                requestParam.getStartDate(),
-                requestParam.getEndDate(),
-                requestParam.getCurrent(),
-                requestParam.getSize()
+        var projectRequest = objectMapper.convertValue(
+                requestParam,
+                com.nageoffer.shortlink.project.dto.req.ShortLinkGroupStatsAccessRecordReqDTO.class
         );
+        var projectPage = projectShortLinkStatsService.groupShortLinkStatsAccessRecord(projectRequest);
+        var resultPage = new Page<ShortLinkStatsAccessRecordRespDTO>(
+                projectPage.getCurrent(),
+                projectPage.getSize(),
+                projectPage.getTotal()
+        );
+        resultPage.setRecords(BeanUtil.copyToList(
+                projectPage.getRecords(),
+                ShortLinkStatsAccessRecordRespDTO.class
+        ));
+        return Results.success(resultPage);
     }
 }
