@@ -71,6 +71,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -156,14 +158,7 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
             }
             throw new ServiceException(String.format("短链接：%s 生成重复", fullShortUrl));
         }
-        // 项目中短链接缓存预热是怎么做的？详情查看：https://nageoffer.com/shortlink/question
-        stringRedisTemplate.opsForValue().set(
-                String.format(GOTO_SHORT_LINK_KEY, fullShortUrl),
-                requestParam.getOriginUrl(),
-                LinkUtil.getLinkCacheValidTime(requestParam.getValidDate()), TimeUnit.MILLISECONDS
-        );
-        // 删除短链接后，布隆过滤器如何删除？详情查看：https://nageoffer.com/shortlink/question
-        shortUriCreateCachePenetrationBloomFilter.add(fullShortUrl);
+        refreshShortLinkCacheAfterCommit(fullShortUrl, requestParam);
         return ShortLinkCreateRespDTO.builder()
                 .fullShortUrl("http://" + shortLinkDO.getFullShortUrl())
                 .originUrl(requestParam.getOriginUrl())
@@ -475,6 +470,7 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
         Long uipAdded = stringRedisTemplate.opsForSet().add(SHORT_LINK_STATS_UIP_KEY + fullShortUrl, remoteAddr);
         boolean uipFirstFlag = uipAdded != null && uipAdded > 0L;
         return ShortLinkStatsRecordDTO.builder()
+                .eventId(UUID.fastUUID().toString())
                 .fullShortUrl(fullShortUrl)
                 .uv(uv.get())
                 .uvFirstFlag(uvFirstFlag.get())
@@ -490,10 +486,37 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
 
     @Override
     public void shortLinkStats(ShortLinkStatsRecordDTO statsRecord) {
-        Map<String, String> producerMap = new HashMap<>();
-        producerMap.put("statsRecord", JSON.toJSONString(statsRecord));
-        // 消息队列为什么选用RocketMQ？详情查看：https://nageoffer.com/shortlink/question
-        shortLinkStatsSaveProducer.send(producerMap);
+        shortLinkStatsSaveProducer.send(statsRecord);
+    }
+
+    private void refreshShortLinkCacheAfterCommit(String fullShortUrl, ShortLinkCreateReqDTO requestParam) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            refreshShortLinkCache(fullShortUrl, requestParam);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                refreshShortLinkCache(fullShortUrl, requestParam);
+            }
+        });
+    }
+
+    private void refreshShortLinkCache(String fullShortUrl, ShortLinkCreateReqDTO requestParam) {
+        try {
+            stringRedisTemplate.opsForValue().set(
+                    String.format(GOTO_SHORT_LINK_KEY, fullShortUrl),
+                    requestParam.getOriginUrl(),
+                    LinkUtil.getLinkCacheValidTime(requestParam.getValidDate()), TimeUnit.MILLISECONDS
+            );
+        } catch (Exception ex) {
+            log.error("短链接创建后缓存预热失败，fullShortUrl={}", fullShortUrl, ex);
+        }
+        try {
+            shortUriCreateCachePenetrationBloomFilter.add(fullShortUrl);
+        } catch (Exception ex) {
+            log.error("短链接创建后 Bloom Filter 写入失败，fullShortUrl={}", fullShortUrl, ex);
+        }
     }
 
     private String generateSuffix(ShortLinkCreateReqDTO requestParam) {

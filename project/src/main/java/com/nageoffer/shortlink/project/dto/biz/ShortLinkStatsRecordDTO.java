@@ -35,6 +35,11 @@ import java.util.Date;
 public class ShortLinkStatsRecordDTO {
 
     /**
+     * 统计事件唯一标识
+     */
+    private String eventId;
+
+    /**
      * 完整短链接
      */
     private String fullShortUrl;

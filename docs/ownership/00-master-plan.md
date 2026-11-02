@@ -44,49 +44,71 @@
 
 | 项目 | 当前仓库 | 最终目标 |
 |---|---|---|
-| 部署架构 | Gateway + Nacos + OpenFeign + aggregation | 单个 Spring Boot 模块化单体 |
-| 统计消息 | Redis Stream | RocketMQ |
-| 消息可靠性 | 自动确认，幂等窗口有限 | 成功确认、失败重试、死信处理 |
+| 部署架构 | 已完成：单个 Spring Boot 聚合应用；Gateway 源码保留但不参与构建和部署 | 保持模块化单体 |
+| 统计消息 | RocketMQ 代码已接入并作为默认通道，Redis Stream 保留配置切换 | RocketMQ |
+| 消息可靠性 | 异步发送、消息 Key、消费异常重试与默认死信；业务 E2E 待验证 | 成功确认、失败重试、死信处理 |
 | 消费幂等 | Redis Key，约 2 分钟 | Redis 快速去重 + 数据库事件唯一键 |
-| 创建短链 | 业务表和路由表无显式统一事务 | 本地事务写入，提交后更新缓存 |
+| 创建短链 | 普通创建和修改已有事务，但加锁创建、提交前缓存副作用和故障测试仍不完整 | 所有主要写路径事务一致，提交后更新缓存与 Bloom |
 | 缓存时序 | 数据库操作后直接更新或删除 | 事务提交后更新或删除 |
-| 可观测性 | 基础日志 | 跳转、缓存、MQ、消费和死信指标 |
+| 可观测性 | Actuator 和 Prometheus 端点已具备，业务指标尚未实现 | 跳转、缓存、MQ、消费和死信指标 |
 | 性能证明 | 尚未由本人复测 | JMeter 改造前后对比 |
 
 ## 4. 当前状态
 
-已完成：
+当前进度：
+
+- 阶段 0 已完成并提交，commit 为 `910dddf`。
+- 面试主题 1“核心业务与请求链路”进行中：已讨论模块化背景和创建链路，尚未产出 `01-architecture.md`。
+- 面试主题 2—7 尚未开始。
+
+阶段 0 已完成：
 
 - 71 篇教学文档已完整读取并缓存。
 - 项目可在 JDK 17 下完成 Maven 构建。
 - Redis 6379 可连接并返回 `PONG`。
 - MySQL 3306 正在运行。
-- 当前核心源码、数据分片、缓存和 Redis Stream 统计链路已完成初步核对。
-- 已确定不使用 Spring Cloud，最终只部署 aggregation 应用。
+- 父 POM 只构建 `admin`、`project`、`aggregation`，`gateway` 不参与构建。
+- 最终可执行 Jar 中不再包含 Spring Cloud、Nacos、OpenFeign 或 LoadBalancer。
+- admin 通过 project 模块依赖和本地 Spring Bean 调用 project，不经过 HTTP。
+- Gateway Token 校验已迁移到应用内 `TokenValidateFilter`。
+- Sentinel 已改用独立 `sentinel-core` 和注解切面。
+- 前端代理已指向 8003，生产构建已通过。
+- MySQL 密码通过 `MYSQL_PASSWORD` 注入，ShardingSphere 连接参数支持环境变量。
+- 统计日期边界、访问明细空指针和高德接口失败中断统计等问题已修复。
+- 登录、创建短链、302 跳转及统计 PV/UV/UIP 已完成端到端验证。
+- RocketMQ 5.3.2 本地 NameServer/Broker 已启动，统计 Topic 和消费组已创建。
+- RocketMQ Spring Starter 2.3.6 已接入；异步生产、消息 Key 和监听消费冒烟测试通过。
+- 运行手册和验证记录见 [00-runbook.md](work/00-runbook.md)。
 
-尚未完成：
+后续尚未完成：
 
-- 本机 MySQL 认证信息未知，尚未完成数据库初始化和端到端启动。
-- Gateway、Nacos、OpenFeign 尚未从代码中移除。
-- RocketMQ 尚未接入。
+- 主题 1 的创建、跳转业务链路图和 `01-architecture.md`。
+- 数据分片、创建、跳转缓存和一致性链路的独立实验记录。
+- RocketMQ 完整业务端到端和故障场景尚未验证，等待 MySQL 测试凭据。
 - 数据库事件幂等尚未实现。
 - 双表事务和事务后缓存尚未实现。
-- Micrometer 指标尚未实现。
+- Micrometer 业务指标尚未实现。
 - 自动化测试和 JMeter 数据尚不存在。
 - 目标简历仍为草稿，不能直接投递。
 
 ## 5. 当前基线
 
+- 当前分支：`feat/modular-monolith`
+- 阶段 0 commit：`910dddf`
 - JDK 17：`C:\Users\刘晨·添\.jdks\ms-17.0.18`
 - Maven 聚合包：`aggregation/target/shortlink-aggregation.jar`
 - MySQL：`127.0.0.1:3306`
 - Redis：`127.0.0.1:6379`
 - Nacos：最终方案不再需要
-- 前端依赖尚未安装
+- 后端：`http://127.0.0.1:8003`
+- 前端开发地址：`http://127.0.0.1:5173`
+- 前端生产构建已通过，Vite `/api` 代理指向 8003
 - Maven 缓存：`.m2repo/`，已忽略提交
 - 教学文档缓存：`.cache/yuque/`，已忽略提交
 
 ## 6. 71 篇教学文档逐篇使用说明
+
+执行顺序、每单元必读文章和验收标准以 [03-learning-plan.md](03-learning-plan.md) 的七个面试主题为准。下表中的数字沿用旧技术主题编号，仅用于文章检索，不再代表当前学习阶段。
 
 优先级：
 
@@ -171,7 +193,7 @@
 
 使用规则：
 
-1. 每个阶段先看表里的“主读”，完成实验后再看“补读”。
+1. 每个学习单元以 `03-learning-plan.md` 的“当前必读”为准，本表中其余文章按追问需要补读。
 2. “选读”和“参考”不能阻塞主线。
 3. 每篇读完只记录三件事：解决什么问题、对应哪段代码、能回答哪个追问。
 4. 文档中的替代方案不能写成当前实现。
@@ -197,7 +219,7 @@
 
 ## 8. 下一步
 
-从 [03-learning-plan.md](03-learning-plan.md) 的阶段 0 开始。
+从 [03-learning-plan.md](03-learning-plan.md) 的主题 1“核心业务与请求链路”继续。
 
-第一项任务不是写 RocketMQ，而是跑通当前系统，保存改造前的固定基线和可复现证据。当前阻塞是 MySQL 登录凭据。
+当前优先完成“创建短链”和“访问短链”两张业务链路图，只保留面试官可能追问的架构、事务、缓存和消息边界。产出 `docs/ownership/work/01-architecture.md` 并完成口头验收后，再进入主题 2“分片与跳转路由”。
 

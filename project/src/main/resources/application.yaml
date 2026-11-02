@@ -15,10 +15,21 @@ spring:
     view:
       prefix: /templates/
       suffix: .html
+rocketmq:
+  name-server: ${ROCKETMQ_NAME_SERVER:127.0.0.1:9876}
+  producer:
+    group: ${ROCKETMQ_STATS_PRODUCER_GROUP:short-link-stats-producer}
+    send-message-timeout: 3000
 short-link:
   domain:
     default: nurl.ink:8001
   stats:
+    mq:
+      type: rocketmq
+      topic: short-link-stats
+      tag: access
+      consumer-group: short-link-stats-consumer
+      send-timeout: 3000
     locale:
       amap-key: 824c511f0997586ea016f979fdb23087
   goto-domain:

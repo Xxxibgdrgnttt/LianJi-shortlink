@@ -9,6 +9,7 @@
 - JDK 17：`C:\Users\刘晨·添\.jdks\ms-17.0.18`
 - MySQL：`127.0.0.1:3306`，数据库 `link`
 - Redis：`127.0.0.1:6379`，本地实例未设置密码
+- RocketMQ 5.3.2：NameServer `127.0.0.1:9876`，Broker `127.0.0.1:10911`
 - Maven 依赖缓存：`.m2repo`
 
 MySQL 密码不写入仓库。启动应用前通过 `MYSQL_PASSWORD` 环境变量注入：
@@ -61,6 +62,43 @@ npm run build
 ```text
 http://127.0.0.1:8003
 ```
+
+## RocketMQ
+
+RocketMQ 二进制包位于 `.cache/rocketmq/rocketmq-all-5.3.2-bin-release`，该目录已被 Git 忽略。启动命令：
+
+```powershell
+.\scripts\start-rocketmq.ps1
+```
+
+脚本会：
+
+- 检测并启动 NameServer 和 Broker，避免重复启动。
+- 将运行数据放在 ASCII 路径 `C:\tmp\shortlink-rocketmq`，规避 Windows 中文路径解析问题。
+- 自动创建 `short-link-stats` Topic 和 `short-link-stats-consumer` 消费组。
+
+统计消息默认配置：
+
+```text
+类型：RocketMQ
+Topic：short-link-stats
+Tag：access
+Producer Group：short-link-stats-producer
+Consumer Group：short-link-stats-consumer
+最大重试次数：3
+```
+
+当前已完成：
+
+- RocketMQ Spring Starter 2.3.6 与 Spring Boot 3.0.7 依赖验证。
+- Spring 客户端发送、Tag 过滤、监听消费和消息 Key 冒烟验证。
+- `mqadmin clusterList` 可发现本地 Broker。
+
+尚未完成：
+
+- 应用完整业务链路 E2E，当前缺少 `MYSQL_PASSWORD`。
+- 业务消费失败重试、死信和重复投递验证。
+- 数据库事件唯一键幂等。
 
 ## 验证记录
 
@@ -138,4 +176,4 @@ t_link_access_logs access_log_count=1
 - Maven 当前使用旧版 compiler plugin，源码已固定 UTF-8；后续可升级编译插件。
 - 统计日期查询已改为包含结束日完整一天。
 - 高德地区接口失败时降级为未知地区，不阻断其余统计落库。
-- 当前统计消息仍使用 Redis Stream；替换 RocketMQ 属于后续可靠统计阶段。
+- 当前统计消息默认使用 RocketMQ；Redis Stream 保留为 `short-link.stats.mq.type=redis-stream` 配置对照。

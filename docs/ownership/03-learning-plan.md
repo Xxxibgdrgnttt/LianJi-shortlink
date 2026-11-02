@@ -1,840 +1,523 @@
-# 短链接升级项目详细学习路线
+# 短链接项目面试学习路线
 
 ## 1. 路线目标
 
-本路线不要求先完整读懂整个仓库，而是沿着最终简历的主线，逐个打通：
+本路线只服务于一个目标：面对面试官围绕简历项目经历提出的连续追问，能够给出有业务背景、有设计理由、有验证证据、知道边界的回答。
 
-```text
-环境基线
--> 系统与请求链路
--> 数据模型与分片
--> 创建短链
--> 跳转缓存
--> 一致性与并发
--> RocketMQ 改造
--> 数据库幂等
--> 事务后缓存
--> 指标与压测
--> 简历与模拟面试
-```
+学习主线直接对应目标简历：
 
-流程中的每个阶段都必须产出证据。没有实验和闭卷解释，不算完成。
+| 面试主题 | 简历信号 | 最终证据 |
+|---|---|---|
+| 1. 核心业务与请求链路 | SaaS 短链接平台、创建、跳转和统计 | 创建和访问两条业务链路图 |
+| 2. 分片与跳转路由 | ShardingSphere、`gid`、跳转路由表 | 路由推导和真实 SQL |
+| 3. 短链创建与唯一性 | 短码唯一、Bloom Filter | 创建流程、冲突处理和唯一性证据 |
+| 4. 跳转与缓存保护 | Redis、空值缓存、双重检查、Redisson | 命中、回源、穿透和击穿实验 |
+| 5. 一致性与事务 | 读写锁、删缓存、事务后更新 | 修改、迁移、回滚和缓存失败证据 |
+| 6. 消息可靠性与幂等 | RocketMQ、重试、死信、数据库唯一键 | 积压、故障、重复投递实验结果 |
+| 7. 指标与性能证明 | Micrometer、JMeter、P99 | 指标变化表和压测原始报告 |
+
+阶段 0 的运行基线已经完成，不再作为学习单元重复执行。当前学习单位是上表中的七个面试主题。
 
 配套文档：
 
 - 技术方案：[01-upgrade-design.md](01-upgrade-design.md)
 - 目标简历：[02-resume-target.md](02-resume-target.md)
-- 71 篇教学文档逐篇用途：[00-master-plan.md](00-master-plan.md)
+- 全部教学文章索引：[00-master-plan.md](00-master-plan.md)
 
-## 2. 开始前必须建立的规则
+## 2. 学习规则
 
-### 2.1 工作分支
+### 2.1 问题从简历出发
 
-正式改造前创建独立分支：
+每个单元必须先看“面试官核心问题”和“后续追问”，再阅读源码和做实验。
+
+面试问题遵守以下约束：
+
+- 起点必须来自简历中的业务、技术或结果声明。
+- 不主动使用面试官看不到的内部模块名、类名和方法名。
+- 问题从用户可见现象开始，再进入设计选择、技术机制和失败边界。
+- 每个单元最多保留 5 个主问题，其他问题只在被追问时补充。
+- 核心问题只能使用简历正文中已经出现的名词。
+- 后续追问只能承接上一轮回答，由候选人刚说出的内容自然展开，不能突然切换到其他模块。
+
+答案统一按“结论 -> 原因 -> 证据 -> 边界”组织。
+
+### 2.2 源码只用于取证
+
+源码不是学习目标本身。每个问题只追踪：
+
+1. 控制该行为的关键代码段。
+2. 一次真实日志、SQL、测试或指标。
+3. 一个失败边界。
+
+阅读表分为：
+
+- **当前必读**：直接支撑本单元主问题，最多两篇。
+- **追问备用**：出现具体追问时再读。
+- **历史参考**：不进入任务和验收。
+
+### 2.3 每单元只交付一个证据文件
+
+证据文件固定包含：
 
 ```text
-main                 保留原项目基线
-study/baseline       只做运行、实验和学习记录
-feat/reliable-stats  RocketMQ、幂等、事务、指标改造
+简历原句：
+面试问题：
+30 秒答案：
+2 分钟答案：
+源码位置：
+实验证据：
+失败边界：
+不能夸大的地方：
 ```
 
-不要把实验代码、临时 SQL、个人密钥和个人笔记混在业务提交中。
+只有文档、没有真实证据，不算完成。完成标准是能闭卷回答本单元全部主问题。
 
-### 2.2 每个阶段的学习循环
+### 2.4 当前进度
 
-每个学习单元按以下顺序完成：
+- 阶段 0 已完成并提交：`910dddf`
+- 主题 1：进行中
+- 主题 2—7：未开始
+- 当前没有 `01-architecture.md` 等待验收
 
-1. **预测**：先写下请求经过哪些类、表和中间件。
-2. **查文档**：只读当前任务对应的教学文档。
-3. **追源码**：从 Controller 追到 Service、Mapper、Redis 和 MQ。
-4. **跑实验**：观察至少一次真实结果。
-5. **做改造**：实现本阶段需要新增的能力。
-6. **加测试**：证明正常和异常场景。
-7. **闭卷输出**：30 秒回答、2 分钟回答和白板图。
-8. **更新证据**：把结果写入实验记录和简历声明表。
+## 3. 源码导航
 
-### 2.3 交给 Agent 的任务格式
+以下源码名称用于定位证据，不作为面试问题中的术语。
 
-每次不要问“帮我讲讲这个项目”，而应给一个可验收任务，例如：
-
-```text
-我先预测了创建短链会经过 A -> B -> C。
-请只指出我的预测与源码不一致的地方，
-不要直接给出完整答案。
-```
-
-可以让我承担：
-
-- 给最小代码阅读范围。
-- 检查你的预测。
-- 设计故障注入实验。
-- 审查实现方案。
-- 根据代码审查测试是否真的覆盖风险。
-- 扮演面试官连续追问。
-
-不应该让我替你完成主要理解过程。你至少要先写出自己的结论。
-
-## 3. 仓库地图
-
-### 3.1 模块职责
-
-| 模块 | 职责 | 本路线中的优先级 |
-|---|---|---|
-| `console-vue` | 管理端页面 | 中，只用于发请求和观察 |
-| `aggregation` | 最终唯一运行入口，加载 admin 与 project | 最高 |
-| `admin` | 用户、分组、管理端接口，通过本地 Service 调用 project | 高 |
-| `project` | 短链创建、跳转、统计、缓存、MQ | 最高 |
-| `gateway` | 原项目的历史实现，最终不参与构建和部署 | 低，只做改造前对照 |
-| `resources/database` | 数据库建表和测试数据 | 高 |
-
-### 3.2 核心代码入口
-
-| 主题 | 文件 |
+| 用途 | 文件 |
 |---|---|
-| 聚合服务启动类 | [AggregationServiceApplication.java](../../aggregation/src/main/java/com/nageoffer/shortlink/aggregation/AggregationServiceApplication.java) |
-| 外部创建入口 | [admin ShortLinkController.java](../../admin/src/main/java/com/nageoffer/shortlink/admin/controller/ShortLinkController.java) |
-| 当前管理端远程调用（待移除） | [ShortLinkActualRemoteService.java](../../admin/src/main/java/com/nageoffer/shortlink/admin/remote/ShortLinkActualRemoteService.java) |
-| 中台创建/跳转入口 | [project ShortLinkController.java](../../project/src/main/java/com/nageoffer/shortlink/project/controller/ShortLinkController.java) |
-| 核心业务 | [ShortLinkServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/ShortLinkServiceImpl.java) |
-| 回收站 | [RecycleBinServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/RecycleBinServiceImpl.java) |
-| 聚合服务分片配置 | [aggregation shardingsphere-config-dev.yaml](../../aggregation/src/main/resources/shardingsphere-config-dev.yaml) |
-| 后管分片配置 | [admin shardingsphere-config-dev.yaml](../../admin/src/main/resources/shardingsphere-config-dev.yaml) |
-| 中台分片配置 | [project shardingsphere-config-dev.yaml](../../project/src/main/resources/shardingsphere-config-dev.yaml) |
-| 分页 SQL | [LinkMapper.xml](../../project/src/main/resources/mapper/LinkMapper.xml) |
-| Redis Key | [RedisKeyConstant.java](../../project/src/main/java/com/nageoffer/shortlink/project/common/constant/RedisKeyConstant.java) |
-| 布隆过滤器 | [RBloomFilterConfiguration.java](../../project/src/main/java/com/nageoffer/shortlink/project/config/RBloomFilterConfiguration.java) |
-| 当前统计生产 | [ShortLinkStatsSaveProducer.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/producer/ShortLinkStatsSaveProducer.java) |
-| 当前统计消费 | [ShortLinkStatsSaveConsumer.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/consumer/ShortLinkStatsSaveConsumer.java) |
-| 当前幂等 | [MessageQueueIdempotentHandler.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/idempotent/MessageQueueIdempotentHandler.java) |
-| Sentinel 规则 | [SentinelRuleConfig.java](../../project/src/main/java/com/nageoffer/shortlink/project/config/SentinelRuleConfig.java) |
-| 当前网关鉴权（待迁移） | [TokenValidateGatewayFilterFactory.java](../../gateway/src/main/java/com/nageoffer/shortlink/gateway/filter/TokenValidateGatewayFilterFactory.java) |
-
-## 4. 阶段 0：建立可复现基线
-
-### 目标
-
-在改代码前先证明原始项目能运行，并保存所有后续对比所需的基线。
-
-### 前置条件
-
-- JDK 17。
-- Maven。
-- MySQL 8。
-- Redis 5+。
-- Node.js 16 或前端使用项目提供的静态包。
-- 不需要 Nacos、Gateway 或 Spring Cloud。
+| 单应用启动与包扫描 | [AggregationServiceApplication.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/aggregation/src/main/java/com/nageoffer/shortlink/aggregation/AggregationServiceApplication.java) |
+| 管理端创建入口 | [ShortLinkController.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/admin/src/main/java/com/nageoffer/shortlink/admin/controller/ShortLinkController.java) |
+| 短链创建、跳转与修改核心 | [ShortLinkServiceImpl.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/service/impl/ShortLinkServiceImpl.java) |
+| 公开访问入口 | [ShortLinkController.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/controller/ShortLinkController.java) |
+| 分片配置 | [shardingsphere-config-dev.yaml](C:/Users/刘晨·添/Desktop/rebuild/shortlink/aggregation/src/main/resources/shardingsphere-config-dev.yaml) |
+| 分页 SQL | [LinkMapper.xml](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/resources/mapper/LinkMapper.xml) |
+| 哈希生成 | [HashUtil.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/toolkit/HashUtil.java) |
+| Redis Key | [RedisKeyConstant.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/common/constant/RedisKeyConstant.java) |
+| Bloom Filter | [RBloomFilterConfiguration.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/config/RBloomFilterConfiguration.java) |
+| 当前统计生产 | [ShortLinkStatsSaveProducer.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/mq/producer/ShortLinkStatsSaveProducer.java) |
+| 当前统计消费 | [ShortLinkStatsSaveConsumer.java](C:/Users/刘晨·添/Desktop/rebuild/shortlink/project/src/main/java/com/nageoffer/shortlink/project/mq/consumer/ShortLinkStatsSaveConsumer.java) |
 
-### 先完成模块化单体改造
-
-在做业务基线之前，先把原项目的微服务运行结构收敛掉：
+## 4. 阶段 0：运行基线
 
-1. 保留当前代码的独立分支或 Git tag，作为改造前对照。
-2. 从父 POM 的 modules 中去掉 `gateway`。
-3. 移除 admin、project、aggregation 中的 Nacos Discovery、OpenFeign、LoadBalancer 依赖。
-4. 如果保留 Sentinel 限流，将 `spring-cloud-starter-alibaba-sentinel` 换成独立的 `sentinel-core` 和注解切面依赖；不保留时直接删除。
-5. 删除或停用 `@EnableDiscoveryClient`、`@EnableFeignClients`。
-6. 让 admin 直接注入并调用 project 的 `ShortLinkService` 等本地 Bean。
-7. 将原网关的 token 校验逻辑迁移到 admin/aggregation 的 Servlet Filter 或 Interceptor。
-8. 保留 `UserContext`，确保 project 内仍能获得当前用户。
-9. 聚合应用统一使用 8003 作为后端端口。
-10. 前端 Vite 代理从 8000 改为 8003。
-11. 验证构建产物只需要一个可执行 Spring Boot Jar。
+已完成并提交，commit 为 `910dddf`。
 
-这不是“把 Spring Cloud 注解删掉”这么简单。要验证登录、用户归属校验、创建、跳转和统计都仍然正常。
-
-### 操作步骤
-
-1. 检查 Java、Maven 和 Node 版本。
-2. 创建 MySQL `link` 数据库。
-3. 导入 [link.sql](../../resources/database/link.sql)。
-4. 导入 [link-data.sql](../../resources/database/link-data.sql)。
-5. 启动 Redis，验证 `PING` 返回 `PONG`。
-6. 检查 `aggregation` 使用的 ShardingSphere 数据库账号。
-7. 使用 JDK 17 构建后端。
-8. 只启动 `shortlink-aggregation`。
-9. 启动管理端，或直接访问聚合应用 8003 的 HTTP 接口。
-10. 使用默认账号 `admin/admin123456` 登录。
-
-### 必做实验
-
-#### E1：创建并访问短链
+已满足：
 
-记录：
+- 只启动 aggregation 即可运行完整核心链路。
+- 管理端请求在应用内调用短链核心能力。
+- 登录、创建短链、302 跳转和统计 PV/UV/UIP 已完成端到端验证。
+- 后端构建和前端生产构建通过。
+- 运行手册见 [00-runbook.md](work/00-runbook.md)。
 
-- 请求 URL 和请求体。
-- 返回的短链。
-- `t_link_n` 中的记录。
-- `t_link_goto_n` 中的记录。
-- `short-link:goto:*` 缓存。
-- 302 响应头中的 `Location`。
+## 5. 主题 1：核心业务与请求链路
 
-#### E2：缓存回源
+### 对应简历
 
-1. 删除短链缓存。
-2. 再次访问短链。
-3. 确认数据库被查询。
-4. 确认缓存重新写入。
+“面向企业与个人的 SaaS 短链接管理平台，支持长链缩短、分组管理和访问分析，为营销投放提供分享、跳转和效果追踪能力。”
 
-#### E3：无效短码
-
-1. 请求不存在的短码。
-2. 记录布隆过滤结果。
-3. 记录 not-found 跳转。
-
-#### E4：统计消息
+### 面试官核心问题
 
-1. 访问存在的短链。
-2. 检查 Redis Stream。
-3. 等待消费者执行。
-4. 检查 `t_link`、`t_link_stats_today` 和维度统计表。
+1. 系统整体提供哪些核心业务，请求从哪里进入？
+2. 管理端创建短链、用户访问短链这两条主链路分别怎样流转？
 
-### 产物
+### 后续追问
 
-- `docs/ownership/work/00-runbook.md`
-- 启动命令和端口。
-- 四条实验的请求、响应和关键日志。
-- 改造前创建、跳转、统计三张时序图。
+1. 创建和访问分别读写哪些存储？
+2. 哪些处理是同步的，哪些处理是异步的？
+3. 用户访问短链时，为什么不是由后端直接返回目标网页？
+4. 创建和访问过程中，MySQL、Redis 和 RocketMQ 各自承担什么职责？
 
-### 通过标准
+### 当前必读
 
-- 三个请求场景可重复运行。
-- 能解释每个 Redis Key 的含义。
-- 能指出两次数据库查询分别访问哪张表。
-- 能说明当前为什么使用 Redis Stream。
+- [什么是 SaaS 短链接](https://www.yuque.com/magestack/shortlink/dw576pf7huby4n1b)：只用于业务定位和项目介绍。
+- [请你介绍一下短链接项目？](https://www.yuque.com/magestack/shortlink/uni1qqmt2dukdgnx)：建立业务主链路，不背具体实现。
 
-### 常见阻塞
+### 追问备用
 
-- MySQL 密码和配置文件不一致。
-- Redis 版本低于 5。
-- 仍残留 `@FeignClient` 或 Nacos 依赖，导致单体改造未彻底完成。
-- 前端仍代理到原 Gateway 的 8000 端口。
-- 前端 Node 版本不兼容。
+- [项目包目录介绍](https://www.yuque.com/magestack/shortlink/qgp6exxm7plz367y)
+- [如何创建聚合服务？](https://www.yuque.com/magestack/shortlink/agny0xvi1omrpd06)：仅在追问代码部署形式时查看。
 
-遇到问题时先保存日志，不要直接换方案。
+### 源码证据
 
-## 5. 阶段 1：系统架构与请求入口
+- 单应用启动与包扫描。
+- 管理端创建入口如何进入同一应用的短链核心能力。
+- 公开短链如何进入 302 跳转入口。
 
-### 目标
+### 必须验证
 
-不看业务细节，也能说明请求从哪来、经过哪个模块、最终写了哪些存储。
+1. 画出“创建短链”业务链路：浏览器 -> HTTP -> 应用 -> MySQL/Redis。
+2. 画出“访问短链”业务链路：浏览器 -> HTTP -> 应用 -> Redis/MySQL -> 302 -> Redis Stream。
+3. 实际完成一次创建和访问，确认图中每个存储节点确实发生作用。
+4. 标出创建和访问中哪些步骤同步完成、哪些统计步骤异步完成。
 
-### 阅读与源码
+### 产物与通过标准
 
-- 阅读[什么是 SaaS 短链接](https://www.yuque.com/magestack/shortlink/dw576pf7huby4n1b)、[请你介绍一下短链接项目？](https://www.yuque.com/magestack/shortlink/uni1qqmt2dukdgnx)、[项目包目录介绍](https://www.yuque.com/magestack/shortlink/qgp6exxm7plz367y)。
-- 阅读[如何创建聚合服务？](https://www.yuque.com/magestack/shortlink/agny0xvi1omrpd06)，只吸收“模块装入同一进程”的思路。
-- [Spring Cloud Gateway](https://www.yuque.com/magestack/shortlink/clx8v8i9muusarct)、[微服务架构改造](https://www.yuque.com/magestack/shortlink/od5gbxhbp3e868qm)、[引入网关后如何访问中台](https://www.yuque.com/magestack/shortlink/sa295chmg31skate)仅作为改造前对照，选读。
-- 查看 [AggregationServiceApplication.java](../../aggregation/src/main/java/com/nageoffer/shortlink/aggregation/AggregationServiceApplication.java)。
-- 查看 admin 当前的 [ShortLinkActualRemoteService.java](../../admin/src/main/java/com/nageoffer/shortlink/admin/remote/ShortLinkActualRemoteService.java)，最终将其替换为本地 Service 调用。
-- 查看原 [TokenValidateGatewayFilterFactory.java](../../gateway/src/main/java/com/nageoffer/shortlink/gateway/filter/TokenValidateGatewayFilterFactory.java)，将其逻辑迁移到应用中。
+- `docs/ownership/work/01-architecture.md`
+- 两张业务链路图
+- 四张“面试问题 -> 简短答案 -> 证据”卡片
+- 能脱离源码讲清两条主要请求链路
+- 能说明每个环节读写什么、何时返回 302、统计何时落库
 
-### 操作
+如果面试官主动根据“模块化单体”追问部署形式，简短回答：
 
-1. 画出改造前：Client -> Gateway -> admin/project -> Nacos/MySQL/Redis。
-2. 画出最终结构：Client -> 单个 aggregation Spring Boot 应用 -> MySQL/Redis/RocketMQ。
-3. 标出应用内部的 admin、project 和公共模块边界。
-4. 标出外部 `/api/short-link/admin/v1/*` 与 project `/api/short-link/v1/*` 的职责区别。
-5. 说明 admin 如何通过本地 Service 调用 project。
-6. 说明登录 token 如何从 Servlet Filter/Interceptor 写入 `UserContext`。
-7. 说明无 Spring Cloud 时应用如何水平扩容。
+> 当前所有业务能力运行在一个 Spring Boot 应用进程中，模块之间是本地方法调用；模块拆分主要用于约束代码依赖，不作为独立部署或性能优化。
 
-### 自测
+### 历史参考
 
-- 为什么本项目不需要微服务？
-- 模块化单体和“所有代码写在一个包”有什么区别？
-- 聚合后 admin 和 project 的代码边界是否消失？
-- 去掉 Feign 后，内部调用失败模型发生了什么变化？
-- 登录鉴权如何从 Gateway 迁移到应用内部？
-- 单体应用如何水平扩容？
-- 什么条件下才值得把 project 拆成独立服务？
+以下文章保留但不进入本主题任务和验收：
 
-### 产物
+- [引入微服务网关组件 SpringCloud-Gateway](https://www.yuque.com/magestack/shortlink/clx8v8i9muusarct)
+- [微服务架构改造](https://www.yuque.com/magestack/shortlink/od5gbxhbp3e868qm)
+- [引入网关架构后如何访问中台？](https://www.yuque.com/magestack/shortlink/sa295chmg31skate)
 
-- 一张模块架构图。
-- 一张 token 鉴权流程图。
-- `docs/ownership/work/01-architecture.md`。
+## 6. 主题 2：分片与跳转路由
 
-## 6. 阶段 2：数据模型与分片路由
+### 对应简历
 
-### 目标
+“基于 ShardingSphere 将短链业务表按 gid 分片，并通过独立跳转路由表解决短码访问请求缺少分片键的问题。”
 
-能根据一次请求判断会访问哪张逻辑表和哪个物理分片。
+### 面试官核心问题
 
-### 阅读与源码
+1. 短链数据增长到单表难以承载时，系统怎样扩展？
+2. 为什么业务表按分组字段 `gid` 分片，而不是按短码或用户分片？
 
-- 阅读[短链接数据库分片键是如何考虑的？](https://www.yuque.com/magestack/shortlink/uk47ps52x973q1rc)、[短链接项目有多少数据？如何解决海量数据存储？](https://www.yuque.com/magestack/shortlink/yskw4mocms2xez6b)、[用户分库分表](https://www.yuque.com/magestack/shortlink/hfom1h7tguh9cfgd)。
-- 阅读[不同分组下创建时能保障短链唯一么？](https://www.yuque.com/magestack/shortlink/nr8ze37cfzxpdxui)、[如何应对某个用户创建过多短链接导致数据倾斜问题？](https://www.yuque.com/magestack/shortlink/mzweqhfgcdg1lzg9)。
-- 查看三份 ShardingSphere 配置。
-- 查看 `ShortLinkDO`、`ShortLinkGotoDO`、`GroupDO`、`UserDO`。
-- 查看 [LinkMapper.xml](../../project/src/main/resources/mapper/LinkMapper.xml)。
+### 后续追问
 
-### 操作
+1. 分片键和主键、索引分别是什么关系？
+2. 用户访问时没有 `gid`，系统怎样找到对应短链？
+3. 为什么需要独立跳转路由表？路由表为什么也要分片？
+4. 后台查询没有分组条件时，为什么会产生读扩散？
+5. 前面刚说业务表和路由表按不同键分片，那么创建短链时这两份数据怎样保证一致？
 
-1. 列出每个逻辑表的 16 个真实表名。
-2. 写出三个分片键：
-   - `t_link`：`gid`
-   - `t_link_goto`：`full_short_url`
-   - `t_user`、`t_group`：`username`
-3. 给定 `gid`，手工计算 `HASH_MOD(16)` 下标。
-4. 打开 SQL 日志，观察 ShardingSphere 改写后的 SQL。
-5. 记录一次跳转中的查询顺序：
+### 当前必读
 
-```text
-t_link_goto -> gid -> t_link_n
-```
+- [短链接数据库分片键是如何考虑的？](https://www.yuque.com/magestack/shortlink/uk47ps52x973q1rc)
+- [短链接项目有多少数据？如何解决海量数据存储？](https://www.yuque.com/magestack/shortlink/yskw4mocms2xez6b)
 
-6. 说明后台分页为什么必须带 `gid`。
-7. 说明当前是“单库多表”，不是完整分库。
+### 追问备用
 
-### 实验
+- [不同分组下创建时能保障短链唯一么？](https://www.yuque.com/magestack/shortlink/nr8ze37cfzxpdxui)
+- [如何应对某个用户创建过多短链接导致数据倾斜问题？](https://www.yuque.com/magestack/shortlink/mzweqhfgcdg1lzg9)
+- [短链接分组模块](https://www.yuque.com/magestack/shortlink/gbgfewv2c2uvz4tm)
+- [用户分库分表](https://www.yuque.com/magestack/shortlink/hfom1h7tguh9cfgd)
 
-#### E5：跨分组短码唯一性
+### 源码证据
 
-1. 创建两个不同分组。
-2. 模拟生成相同短码。
-3. 验证 `t_link_goto` 的全局唯一索引拦截。
-4. 解释为什么 `t_link` 单表唯一索引不够。
+- 分片配置中两类短链表的实际节点和分片键。
+- 分页 SQL 中是否带分组条件。
 
-### 产物
+### 必须验证
 
-- 分片路由表。
-- 一段真实 SQL 日志。
-- `docs/ownership/work/02-data-routing.md`。
+1. 从配置生成逻辑表到物理表的映射，并计算一个 `gid` 的路由下标。
+2. 用测试短链观察公开访问如何找到分组和业务分片。
+3. 截取一段创建 SQL 和一段跳转 SQL。
+4. 用分页 SQL 说明缺少分组条件时的读扩散。
 
-### 通过标准
+### 产物与通过标准
 
-- 能说清“读扩散”是如何发生的。
-- 能解释路由表为什么必须存在。
-- 能回答新增短链、跳转、分页三类查询分别如何路由。
-- 能说明数据倾斜的两种处理办法。
+- `docs/ownership/work/02-sharding-routing.md`
+- 一张“请求条件 -> 分片键 -> 物理表”的路由表
+- 两段真实 SQL
+- 五张问题答案卡片
+- 能解释固定物理表、分组归属和全局唯一索引之间的关系
 
-## 7. 阶段 3：短链创建与唯一性
+## 7. 主题 3：短链创建与唯一性
 
-### 目标
+### 对应简历
 
-完整掌握从长链接到两张数据库表、缓存和布隆过滤器的创建流程。
+项目介绍中的“短码唯一”，以及跳转缓存、Bloom Filter 和后续事务改造所需的创建主链路。
 
-### 阅读与源码
+### 面试官核心问题
 
-- 阅读[SaaS 短链接核心逻辑之创建短链接](https://www.yuque.com/magestack/shortlink/dzmv9lkyagoatx1g)、[短链接哈希算法生成冲突问题如何解决？](https://www.yuque.com/magestack/shortlink/gtynuzy7sy25f6vv)。
-- 阅读[短链接新增重复问题答疑](https://www.yuque.com/magestack/shortlink/cr4gur8z1w0m5hyg)、[为什么说布隆过滤器性能远胜于分布式锁？](https://www.yuque.com/magestack/shortlink/wkn5zsc3clsrnva9)。
-- 阅读[如果布隆过滤器挂了，里边存的数据全丢失了，怎么恢复呢？](https://www.yuque.com/magestack/shortlink/bti8re86lpo4s80x)、[删除短链接后，布隆过滤器如何删除？](https://www.yuque.com/magestack/shortlink/xwl6xbsh7ngq21bu)。
-- 查看 [ShortLinkServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/ShortLinkServiceImpl.java) 中的 `createShortLink`、`createShortLinkByLock`、`generateSuffix`、`generateSuffixByLock`。
-- 查看 [HashUtil.java](../../project/src/main/java/com/nageoffer/shortlink/project/toolkit/HashUtil.java)、[LinkUtil.java](../../project/src/main/java/com/nageoffer/shortlink/project/toolkit/LinkUtil.java)、[RBloomFilterConfiguration.java](../../project/src/main/java/com/nageoffer/shortlink/project/config/RBloomFilterConfiguration.java)。
+1. 管理端创建一条短链时，从用户提交到返回结果经历哪些环节？
+2. 短码如何生成，为什么要增加随机性并处理冲突？
 
-### 操作
+### 后续追问
 
-1. 写出短码生成步骤：MurmurHash -> 十进制 -> Base62。
-2. 解释为什么拼接 UUID。
-3. 解释为什么最多重试 10 次。
-4. 对比“布隆过滤器创建”和“分布式锁创建”两条路径。
-5. 解释布隆过滤器的误判方向。
-6. 解释数据库唯一索引如何兜底。
-7. 解释 Redis 持久化失败导致布隆数据丢失时会发生什么。
+1. 承接上一主题：业务数据和路由数据为什么要写在同一事务中？
+2. 两个并发请求生成相同完整短链时，Bloom Filter、数据库唯一索引和事务分别起什么作用？
+3. Bloom Filter 创建和分布式锁创建两种方式如何取舍？
+4. 创建过程中数据库和缓存的顺序有什么风险？
+5. 如果数据库提交成功，但 Redis 或 Bloom Filter 更新失败，系统怎样处理？
 
-### 关键缺陷分析
+### 当前必读
 
-记录当前流程：
+- [短链接哈希算法生成冲突问题如何解决？](https://www.yuque.com/magestack/shortlink/gtynuzy7sy25f6vv)
+- [不同分组下创建时能保障短链唯一么？](https://www.yuque.com/magestack/shortlink/nr8ze37cfzxpdxui)
 
-```text
-insert t_link
-insert t_link_goto
-write Redis cache
-add Bloom
-```
+### 追问备用
 
-回答：
+- [SaaS 短链接核心逻辑之创建短链接](https://www.yuque.com/magestack/shortlink/dzmv9lkyagoatx1g)
+- [短链接新增重复问题答疑](https://www.yuque.com/magestack/shortlink/cr4gur8z1w0m5hyg)
+- [为什么说布隆过滤器性能远胜于分布式锁？](https://www.yuque.com/magestack/shortlink/wkn5zsc3clsrnva9)
+- [如果布隆过滤器挂了，里边存的数据全丢失了，怎么恢复呢？](https://www.yuque.com/magestack/shortlink/bti8re86lpo4s80x)
+- [删除短链接后，布隆过滤器如何删除？](https://www.yuque.com/magestack/shortlink/xwl6xbsh7ngq21bu)
 
-- 第二张表插入失败时，第一张表是否残留？
-- 数据库回滚后，缓存或布隆过滤器是否可能已经写入？
-- 缓存写失败是否应该回滚数据库？
-- 一个本地事务能否覆盖当前同库分表？
+### 源码证据
 
-本阶段只分析，不急着改代码。正式修改放在阶段 8。
+- 短码生成与最多 10 次重试。
+- 两类数据库写入和缓存、Bloom 写入顺序。
+- 数据库唯一索引。
 
-### 自测
+### 必须验证
 
-1. 为什么不用 MD5 或 SHA？
-2. Base62 六位最多能表示多少组合？
-3. 为什么不同输入可能生成相同短码？
-4. 布隆过滤器返回“存在”为什么不能直接当作数据库一定存在？
-5. 为什么不使用 Redis Set 保存所有短码？
-6. 删除短链后为什么不删 Bloom 元素？
-7. 如果必须复用已删除短码，需要怎么做？
-8. 创建流程为什么使用 UUID 而不是时间戳？
+1. 用一个长链接完成创建，记录短码、完整短链、数据库记录和缓存。
+2. 解释 Bloom 预判、重试次数和数据库唯一索引分别解决哪一层问题。
+3. 推演两个并发请求生成相同完整短链时的写入顺序。
+4. 明确当前事务范围以及缓存、Bloom 仍在提交前执行的风险。
 
-### 产物
+### 产物与通过标准
 
-- 创建时序图。
-- 两条创建路径对比。
-- `docs/ownership/work/03-create-link.md`。
+- `docs/ownership/work/03-creation-uniqueness.md`
+- 创建短链流程图
+- 两条创建路径对比表
+- 五张问题答案卡片
+- 能说明“候选短码”和“最终唯一”不是同一步
 
-## 8. 阶段 4：跳转、缓存与访问统计入口
+## 8. 主题 4：跳转与缓存保护
 
-### 目标
+### 对应简历
 
-掌握项目最高频的读取链路，并理解每个缓存异常处理从哪里触发。
+“使用 Redis 缓存预热缩短首次访问路径，通过 Bloom Filter 拦截不存在的短码、空值缓存抑制重复无效查询，并结合双重判定和 Redisson 按短链加锁控制回源。”
 
-### 阅读与源码
+### 面试官核心问题
 
-- 阅读 [短链接跳转](https://www.yuque.com/magestack/shortlink/oqhybd4hxkhmzf03)。
-- 阅读 [短链接是如何跳转长链接？](https://www.yuque.com/magestack/shortlink/qkhruuy6cgq3vyp2)。
-- 阅读 [SaaS 短链接核心逻辑之跳转短链接](https://www.yuque.com/magestack/shortlink/nfmabtb15dmhmknf)。
-- 阅读 [项目中短链接缓存预热是怎么做的？](https://www.yuque.com/magestack/shortlink/pp6yiowgd2buih7l)。
-- 阅读 [如何防止大量空缓存查询数据库？](https://www.yuque.com/magestack/shortlink/ynk106h7p4x93xdp)。
-- 阅读 [缓存击穿用 lock 还是 tryLock？](https://www.yuque.com/magestack/shortlink/quqppkbr2gl0gr7r)。
-- 阅读 [判断短链接是否存在为什么不使用 Set 结构？](https://www.yuque.com/magestack/shortlink/phmyy2gwzqbiiimm)。
-- 阅读 [短链接不存在重定向](https://www.yuque.com/magestack/shortlink/rqvaf8l9n9oslb87)。
-- 查看 [ShortLinkServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/ShortLinkServiceImpl.java) 中的 `restoreUrl`、`buildLinkStatsRecordAndSetUser`。
-- 查看 [RedisKeyConstant.java](../../project/src/main/java/com/nageoffer/shortlink/project/common/constant/RedisKeyConstant.java) 和 [RBloomFilterConfiguration.java](../../project/src/main/java/com/nageoffer/shortlink/project/config/RBloomFilterConfiguration.java)。
+1. 用户访问短链后，系统怎样把请求转到目标网页？
+2. 为什么不能每次都查询数据库，Redis 缓存命中与未命中分别怎样处理？
 
-推荐阅读顺序：
+### 后续追问
 
-1. 先读 [短链接跳转](https://www.yuque.com/magestack/shortlink/oqhybd4hxkhmzf03)，建立 302 和缓存问题的整体印象。
-2. 再读 [短链接是如何跳转长链接？](https://www.yuque.com/magestack/shortlink/qkhruuy6cgq3vyp2)，掌握路由表、缓存击穿和缓存穿透。
-3. 接着读 [项目中短链接缓存预热是怎么做的？](https://www.yuque.com/magestack/shortlink/pp6yiowgd2buih7l)，理解创建后立即写缓存。
-4. 读 [如何防止大量空缓存查询数据库？](https://www.yuque.com/magestack/shortlink/ynk106h7p4x93xdp)，掌握锁内二次检查。
-5. 读 [缓存击穿用 lock 还是 tryLock？](https://www.yuque.com/magestack/shortlink/quqppkbr2gl0gr7r)，形成并发等待与快速失败的取舍答案。
-6. 读 [为什么说布隆过滤器性能远胜于分布式锁？](https://www.yuque.com/magestack/shortlink/wkn5zsc3clsrnva9) 和 [判断短链接是否存在为什么不使用 Set 结构？](https://www.yuque.com/magestack/shortlink/phmyy2gwzqbiiimm)，补齐布隆过滤器选型。
-7. 最后读 [短链接不存在重定向](https://www.yuque.com/magestack/shortlink/rqvaf8l9n9oslb87)，完成异常分支实验。
+1. 正常短链、不存在的短链和已失效短链分别走哪些分支？
+2. Bloom Filter 和空值缓存分别减少哪类无效数据库查询？
+3. 热门短链缓存失效后，为什么需要 Redisson 锁和双重检查？
+4. 获取锁后为什么还要再次查询正常缓存和空值缓存？
+5. 加锁时选择阻塞等待还是快速失败，对用户等待和数据库压力有什么影响？
 
-阅读要求：
+### 当前必读
 
-- 每读完一篇，在 `docs/ownership/work/04-redirect-cache.md` 中记录“解决什么问题、对应哪段代码、可能被问什么”。
-- 文档中的流程和当前源码不一致时以源码为准。
-- 不要在自己的简历中写“把短链接从缓存跳转到数据库”；短链业务是“根据短码查询原始长链并执行 302 重定向”。
+- [短链接是如何跳转长链接？](https://www.yuque.com/magestack/shortlink/qkhruuy6cgq3vyp2)
+- [项目中短链接缓存预热是怎么做的？](https://www.yuque.com/magestack/shortlink/pp6yiowgd2buih7l)
 
-### 操作
+### 追问备用
 
-1. 逐行写出缓存命中流程。
-2. 写出缓存未命中流程。
-3. 写出布隆过滤器拒绝流程。
-4. 写出空值缓存命中流程。
-5. 写出加锁、锁内二次查缓存、查数据库、回填缓存流程。
-6. 记录 302 与 301 的差别。
-7. 解释为什么不应压测自动跟随重定向。
+- [短链接跳转](https://www.yuque.com/magestack/shortlink/oqhybd4hxkhmzf03)
+- [SaaS 短链接核心逻辑之跳转短链接](https://www.yuque.com/magestack/shortlink/nfmabtb15dmhmknf)
+- [如何防止大量空缓存查询数据库？](https://www.yuque.com/magestack/shortlink/ynk106h7p4x93xdp)
+- [缓存击穿用 lock 还是 tryLock？](https://www.yuque.com/magestack/shortlink/quqppkbr2gl0gr7r)
+- [判断短链接是否存在为什么不使用 Set 结构？](https://www.yuque.com/magestack/shortlink/phmyy2gwzqbiiimm)
+- [短链接不存在重定向](https://www.yuque.com/magestack/shortlink/rqvaf8l9n9oslb87)
 
-### 实验
+### 源码证据
 
-#### E2：正常缓存命中和回源
+- 跳转主链路中的缓存、Bloom、空值缓存、锁和双重检查顺序。
+- 正常缓存 Key 和空值缓存 Key。
 
-1. 第一次访问，记录回源。
-2. 第二次访问，记录命中。
-3. 删除缓存，再访问。
+### 必须验证
 
-#### E3：无效短码
+1. 创建并访问测试短链，记录一次缓存命中和一次回源。
+2. 请求不存在和已失效短链，观察拒绝与空值缓存分支。
+3. 删除指定短链缓存后并发访问，确认锁内二次检查和单一回源。
+4. 从源码解释 `lock`、`tryLock` 的用户体验取舍。
 
-1. 请求不存在短码。
-2. 验证 Bloom 拒绝。
-3. 验证 not-found 页面。
+### 产物与通过标准
 
-#### E6：空值缓存
+- `docs/ownership/work/04-redirect-cache.md`
+- 跳转缓存流程图
+- 命中、回源、无效和空值缓存四组结果
+- 五张问题答案卡片
+- 能区分缓存穿透、击穿和雪崩
 
-1. 构造 Bloom 假阳性或数据库不存在场景。
-2. 确认空值 Key 写入。
-3. 第二次请求不再查询数据库。
+## 9. 主题 5：一致性与事务
 
-### 自测
+### 对应简历
 
-- 缓存穿透、缓存击穿和缓存雪崩分别是什么？
-- 为什么项目中同时有布隆过滤器和空值缓存？
-- 为什么获取锁后还要再次查缓存？
-- 为什么锁内先查正常缓存，再查空值缓存？
-- `lock` 和 `tryLock` 对用户分别意味着什么？
-- 布隆过滤器假阳性如何最终返回正确结果？
-- Redis 宕机时当前短链跳转能否继续工作？
+“使用 Redisson 读写锁隔离分组迁移和统计自增；修改短链时先更新数据库再删除缓存，并在事务提交后更新缓存与 Bloom，避免双表和缓存不一致。”
 
-### 产物
+### 面试官核心问题
 
-- 跳转时序图。
-- 三个 Redis Key 的状态变化。
-- `docs/ownership/work/04-redirect-cache.md`。
+1. 修改短链目标或迁移分组时，需要保证哪些数据一致？
+2. 数据库与缓存之间怎样更新，为什么仍可能存在短暂不一致？
 
-## 9. 阶段 5：一致性、回收站与分组迁移
+### 后续追问
 
-### 目标
+1. 为什么采用先更新数据库再删除缓存，这个方案还留下什么窗口？
+2. 分组迁移导致 `gid` 改变时，业务分片和路由关系怎样迁移？
+3. 分组迁移与统计消费并发时，Redisson 读写锁分别保护什么？
+4. 为什么统计消费要重新查询最新 `gid`，不能信任消息里的旧值？
+5. 数据库成功但 Redis 或 Bloom 更新失败时怎样恢复？
 
-理解数据库、缓存和统计表在修改场景下如何保持一致。
+### 当前必读
 
-### 阅读与源码
+- [短链接如何保障缓存和数据库一致性？](https://www.yuque.com/magestack/shortlink/mc757btg8mqsgg2u)
+- [为什么短链接修改和监控需要读写锁？](https://www.yuque.com/magestack/shortlink/qc84v8riva6bwrn6)
 
-- 阅读[短链接如何保障缓存和数据库一致性？](https://www.yuque.com/magestack/shortlink/mc757btg8mqsgg2u)、[项目常见问题答疑](https://www.yuque.com/magestack/shortlink/wmzthf36yylsfwdb)。
-- 阅读[为什么短链接修改和监控需要读写锁？](https://www.yuque.com/magestack/shortlink/qc84v8riva6bwrn6)、[为什么监控表要加上 Gid？不加的话是否就不存在读写锁？](https://www.yuque.com/magestack/shortlink/yluyfae55b5rsuzn)。
-- 阅读[重构短链接分组监控以及其他优化](https://www.yuque.com/magestack/shortlink/xgn4le5u56ncz7ux)、[队列消费时读取最新 Gid](https://www.yuque.com/magestack/shortlink/okds68pgllzr1qd4)。
-- 阅读[短链接编辑](https://www.yuque.com/magestack/shortlink/ynnzncmt53gd7yts)、[回收站管理](https://www.yuque.com/magestack/shortlink/rmv9kbockv4383sg)。
-- 查看 [ShortLinkServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/ShortLinkServiceImpl.java) 的 `updateShortLink`、[RecycleBinServiceImpl.java](../../project/src/main/java/com/nageoffer/shortlink/project/service/impl/RecycleBinServiceImpl.java) 和 [ShortLinkStatsSaveConsumer.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/consumer/ShortLinkStatsSaveConsumer.java)。
+### 追问备用
 
-### 操作
+- [项目常见问题答疑](https://www.yuque.com/magestack/shortlink/wmzthf36yylsfwdb)
+- [短链接编辑](https://www.yuque.com/magestack/shortlink/ynnzncmt53gd7yts)
+- [队列消费时读取最新 Gid](https://www.yuque.com/magestack/shortlink/okds68pgllzr1qd4)
+- [为什么监控表要加上 Gid？不加的话是否就不存在读写锁？](https://www.yuque.com/magestack/shortlink/yluyfae55b5rsuzn)
+- [重构短链接分组监控以及其他优化](https://www.yuque.com/magestack/shortlink/xgn4le5u56ncz7ux)
+- [回收站管理](https://www.yuque.com/magestack/shortlink/rmv9kbockv4383sg)
 
-1. 修改原链接，观察 DB 更新和缓存删除顺序。
-2. 修改有效期，观察 TTL 或空值缓存变化。
-3. 移入回收站，访问旧短链。
-4. 恢复短链，验证空值缓存被清理。
-5. 修改分组，观察 `t_link` 软删除与重新插入。
-6. 观察路由表的删除和重新插入。
-7. 白板复现旧 Gid 统计错表问题。
+### 源码证据
 
-### 必须理解
+- 修改、分组迁移和统计消费路径。
+- 事务边界、缓存删除位置和读写锁。
 
-- “先更新数据库，再删除缓存”的一致性窗口。
-- 缓存删除失败时的补偿问题。
-- 为什么回收站操作和回源请求可能重新写入旧缓存。
-- 为什么分组迁移需要写锁。
-- 为什么统计消费者只需要读锁。
-- 为什么统计消费时要重新查询最新 `gid`。
+### 必须验证
 
-### 自测
+1. 修改测试短链，验证数据库更新后缓存失效和重新回源。
+2. 模拟数据库第二步写入失败，验证前一步回滚且无缓存副作用。
+3. 模拟缓存写入失败，验证数据库保持正确并可回源。
+4. 白板推演旧分组统计错表问题，验证读写锁和最新分组查询的职责。
 
-1. 延迟双删是否绝对可靠？
-2. Canal 监听 Binlog 方案解决了什么？
-3. 读写锁为什么比普通分布式锁吞吐量高？
-4. 当前 `updateShortLink` 的多步数据库操作是否在同一事务？
-5. 本地事务能否解决跨数据库写入？
+### 产物与通过标准
 
-### 产物
+- `docs/ownership/work/05-consistency-transactions.md`
+- 修改短链一致性时序图
+- 回滚和缓存失败测试结果
+- 五张问题答案卡片
+- 能解释数据库原子性、缓存最终恢复和分布式一致性边界
 
-- 一致性时序图。
-- 旧 Gid 并发事故推演。
-- `docs/ownership/work/05-consistency-locking.md`。
+## 10. 主题 6：消息可靠性与幂等
 
-## 10. 阶段 6：将 Redis Stream 替换为 RocketMQ
+### 对应简历
 
-### 目标
+“使用 RocketMQ 异步接收点击事件，通过消费重试、死信队列和消息 Key 追踪降低同步统计落库压力；结合 Redis 状态和数据库事件唯一键保证重复投递不重复累加统计。”
 
-完成第一项个人改造，使统计消息真正通过 RocketMQ 流转。
+### 面试官核心问题
 
-### 阅读与源码
+1. 一次点击事件从产生、进入 RocketMQ 到统计落库，需要经过哪些环节？
+2. 为什么使用异步消息，而不是在跳转请求中同步更新统计？
 
-- 阅读[Redis Stream 削峰短链接监控功能](https://www.yuque.com/magestack/shortlink/gkah780c4iyez1nv)、[Redis Stream 消息队列问题答疑](https://www.yuque.com/magestack/shortlink/nsy6m0so43a99mni)。
-- 阅读[消息队列为什么选用 RocketMQ？](https://www.yuque.com/magestack/shortlink/wg4ka17q9b8g3q4y)、[RocketMQ 改造消息队列削峰功能](https://www.yuque.com/magestack/shortlink/ztxadu8cwm1bq98d)。
-- 阅读[消息队列重复消费问题如何解决？](https://www.yuque.com/magestack/shortlink/cgvt54yl6bdlrslm)。
-- 查看当前 [ShortLinkStatsSaveProducer.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/producer/ShortLinkStatsSaveProducer.java)、[ShortLinkStatsSaveConsumer.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/consumer/ShortLinkStatsSaveConsumer.java)、[RedisStreamConfiguration.java](../../project/src/main/java/com/nageoffer/shortlink/project/config/RedisStreamConfiguration.java) 和 [MessageQueueIdempotentHandler.java](../../project/src/main/java/com/nageoffer/shortlink/project/mq/idempotent/MessageQueueIdempotentHandler.java)。
+### 后续追问
 
-### 改造前检查
+1. RocketMQ 不可用或发送失败时，跳转和统计分别会怎样？
+2. 消费失败、消息积压和重试分别怎样处理？
+3. 为什么选择 RocketMQ，死信队列和 Message Key 分别解决什么问题？
+4. 重复消息为什么不能只靠 Redis 去重，数据库层怎样兜底？
+5. 事件记录、统计更新和消息确认为什么需要事务配合？
+6. 消息重试后，怎样避免同一访问重复累加 PV、UV、UIP？
 
-1. 确认当前统计事件包含哪些字段。
-2. 确认消息何时产生。
-3. 确认消费者更新哪些表。
-4. 确认当前 ACK、幂等和异常处理行为。
-5. 保存 Redis Stream 消费基线。
+### 当前必读
 
-### 实施任务
+- [消息队列为什么选用 RocketMQ？](https://www.yuque.com/magestack/shortlink/wg4ka17q9b8g3q4y)
+- [消息队列重复消费问题如何解决？](https://www.yuque.com/magestack/shortlink/cgvt54yl6bdlrslm)
 
-1. 选择与 Spring Boot 3 兼容的 RocketMQ starter，并验证版本。
-2. 配置 NameServer、Producer Group、Consumer Group 和 Topic。
-3. 生成稳定 `eventId`，将其设为 RocketMQ Message Key。
-4. 实现 Producer。
-5. 实现 Consumer。
-6. 将统计事件投递切换到 RocketMQ。
-7. 保留配置开关，和 Redis Stream 做一次结果对照。
-8. 对照通过后把 RocketMQ 设为默认通道。
+### 追问备用
 
-### 实验
+- [Redis Stream 削峰短链接监控功能](https://www.yuque.com/magestack/shortlink/gkah780c4iyez1nv)
+- [Redis Stream 消息队列问题答疑](https://www.yuque.com/magestack/shortlink/nsy6m0so43a99mni)
+- [RocketMQ 改造消息队列削峰功能](https://www.yuque.com/magestack/shortlink/ztxadu8cwm1bq98d)
 
-#### E4：RocketMQ 正常消费
+### 源码证据
 
-- 访问短链。
-- 检查 Topic 有消息。
-- 检查 Consumer Group 有消费记录。
-- 检查统计表更新。
+- 点击事件产生位置和当前统计生产、消费链路。
+- 消息事件契约和消费后的统计更新位置。
+- 最终实现中的 RocketMQ 配置和数据库事件唯一键。
 
-#### E5：消费停止与恢复
+### 必须验证
 
-- 停止 Consumer。
-- 访问短链制造积压。
-- 恢复 Consumer。
-- 检查积压清空和统计最终一致。
+1. 暂停消费者制造积压，恢复后确认统计追平。
+2. 停止独立本地 Broker，确认跳转仍返回 302并记录发送失败。
+3. 重复投递同一事件，确认统计只增加一次。
+4. 删除缓存去重状态后重投，确认数据库唯一键仍能兜底。
+5. 在事务提交后、ACK 前注入异常，确认重投不会重复增加统计。
 
-#### E10：RocketMQ 不可用
+### 产物与通过标准
 
-- 停止 NameServer 或 Broker。
-- 访问短链。
-- 验证用户仍能跳转。
-- 验证发送失败有日志和指标。
+- `docs/ownership/work/06-mq-idempotency.md`
+- 一张异步统计与幂等流程图
+- 积压、Broker 故障、重复投递三组证据
+- 六张问题答案卡片
+- 能解释至少一次投递、重试、死信和业务幂等
 
-### 自测
+## 11. 主题 7：指标、压测与面试证据
 
-- 为什么统计适合异步，而短链解析不能异步？
-- 为什么先使用普通消息，不用事务消息？
-- 异步发送失败后统计如何补偿？
-- Topic、Tag、Key、Queue 分别是什么？
-- 消费组如何分配队列？
-- 消息积压从哪里观察？
-- RocketMQ 和 Kafka 的选型差异是什么？
+### 对应简历
 
-### 产物
+“使用 Micrometer 采集缓存命中、数据库回源、消息发送失败和重复消费指标，通过 JMeter 分接口压测。”
 
-- 改造前后消息链路图。
-- Producer 与 Consumer 代码。
-- RocketMQ 消息截图或日志。
-- `docs/ownership/work/06-rocketmq.md`。
+### 面试官核心问题
 
-## 11. 阶段 7：数据库级消费幂等
+1. 系统上线后，怎样判断短链跳转变慢或统计异常？
+2. 怎样证明项目性能不是主观感受，而是可重复、可追踪的结果？
 
-### 目标
+### 后续追问
 
-在 RocketMQ 至少一次投递语义下，保证重复消息不会重复增加 PV、UV、UIP。
+1. 怎样通过指标区分缓存、数据库和消息链路问题？
+2. 实测吞吐、错误率和 P99 是多少，测试环境和请求模型是什么？
+3. 压测中真正的瓶颈是什么，依据是什么？
+4. 这些数据能证明什么，不能证明什么？
 
-### 实施任务
+### 当前必读
 
-1. 新增 `t_link_stats_event` 表和实体。
-2. 为 `eventId` 建立主键或唯一索引。
-3. 消费者在本地事务内先插入事件记录。
-4. 唯一键冲突时直接确认消息。
-5. 插入成功后更新聚合统计。
-6. Redis 幂等状态保留为快速过滤层。
-7. 统计事务提交后再更新 Redis 完成标记。
+- [短链接接口的并发量有多少？如何测试？](https://www.yuque.com/magestack/shortlink/mpls6grea86lr6le)
+- [如何将短链接写到简历？](https://www.yuque.com/magestack/shortlink/hc2977cq3c9anm98)：只参考表达方式，不复制结论。
 
-### 实验
+### 追问备用
 
-#### E6：重复投递
+- [优化监控跨时间异常以及方法命名](https://www.yuque.com/magestack/shortlink/paeiif40yadgm5bx)
+- [短链接监控](https://www.yuque.com/magestack/shortlink/rmszctb2ut5hgyiq)
+- [短链接监控之访问记录](https://www.yuque.com/magestack/shortlink/xh3zt223oy1l6s8z)
+- [短链接监控之分页查询 PV、UV、UIP](https://www.yuque.com/magestack/shortlink/yw3wv8qf0hntuxlm)
+- [短链接监控之访问设备](https://www.yuque.com/magestack/shortlink/bstgpxoaczg3tsed)
+- [访问网络](https://www.yuque.com/magestack/shortlink/yx6s0ulxfa4bi65p)
+- [浏览器](https://www.yuque.com/magestack/shortlink/nikindycga1kl162)
+- [地区](https://www.yuque.com/magestack/shortlink/xdryhz4cmiyfhnrd)
+- [短链接监控之 UV](https://www.yuque.com/magestack/shortlink/dval9zn8nq9fcko5)
+- [系统稳定性之流量控制](https://www.yuque.com/magestack/shortlink/ilc82ibx11g4g1g2)
+- [修复后管限流逻辑无限刷新问题](https://www.yuque.com/magestack/shortlink/kueaofibfkg8oymb)
+- [敏感数据加密存储](https://www.yuque.com/magestack/shortlink/lokatkpe6hm1p2bt)
+- [请你介绍一下短链接项目？](https://www.yuque.com/magestack/shortlink/uni1qqmt2dukdgnx)
+- [什么是 SaaS 短链接](https://www.yuque.com/magestack/shortlink/dw576pf7huby4n1b)
 
-- 人工发送两条相同 `eventId` 的消息。
-- 检查统计只增加一次。
+### 必须验证
 
-#### E7：Redis 状态失效
+1. 实现跳转结果、耗时、消息发送和消费结果的最小指标集。
+2. 触发缓存命中、回源、发送失败和重复消费，记录指标变化。
+3. 固定环境，分别压测缓存命中和回源，记录 QPS、错误率、P50/P95/P99 和资源使用。
+4. 保留 JMeter 原始报告，分析瓶颈并删除无法由数据支持的简历结论。
 
-- 清空 Redis 幂等 Key。
-- 再次投递相同事件。
-- 检查数据库唯一键仍然拦住重复统计。
+### 产物与通过标准
 
-#### 消费成功但未 ACK
+- `docs/ownership/work/07-observability-performance.md`
+- 一张“业务现象 -> 指标变化 -> 日志定位”对应表
+- JMeter 原始报告和环境说明
+- 五张问题答案卡片
+- 能说明指标、压测环境和结论边界
 
-- 在统计事务提交后、ACK 前注入异常。
-- 等待 RocketMQ 重投。
-- 验证数据库效果仍然只有一份。
+### 面试验收关卡
 
-### 自测
+七个主题完成后，单独执行一次 45 分钟模拟面试，不另设学习阶段。
 
-- 为什么 Redis 幂等 Key 不足以实现最终幂等？
-- 为什么事件唯一键和统计更新必须处于同一事务？
-- 唯一键冲突应该 ACK 还是重试？
-- 当前方案是否保证“消息只投递一次”？
-- 如果后续拆库，唯一键和统计更新如何保证原子性？
-- Outbox、事务消息和本地消息表分别解决什么问题？
+要求：
 
-### 产物
+- 3 分钟项目介绍。
+- 8 分钟架构和主链路。
+- 分片、缓存、一致性、MQ、幂等专项追问。
+- 白板画出创建、跳转、统计三条链路。
+- 记录事实错误、因果链缺失和无证据结论。
 
-- 事件表 SQL。
-- 幂等消费代码。
-- 三次重复投递实验记录。
-- `docs/ownership/work/07-idempotency.md`。
+## 12. 阶段状态
 
-## 12. 阶段 8：双表事务与事务后缓存
-
-### 目标
-
-完成第二项个人改造，解决短链创建和修改的真实一致性缺陷。
-
-### 实施任务
-
-1. 创建短链时，将 `t_link` 和 `t_link_goto` 写入放入同一事务。
-2. 加锁创建路径采用相同规则。
-3. 修改和分组迁移同样增加事务边界。
-4. 缓存和布隆过滤器写入移动到 `afterCommit`。
-5. 缓存失败只记录指标和日志，不回滚数据库。
-6. 为创建、更新和历史缓存清除分别补测试。
-
-### 实验
-
-#### E8：第二次写入失败
-
-- 让 `t_link_goto` 插入失败。
-- 检查 `t_link` 是否回滚。
-- 检查 Redis 和 Bloom 是否未写入。
-
-#### E9：缓存失败
-
-- 让数据库事务成功。
-- 让 Redis 写失败。
-- 检查数据库记录存在。
-- 再次访问时验证可以从数据库回源。
-
-#### 修改分组失败
-
-- 模拟路由表更新失败。
-- 验证业务表迁移是否回滚。
-- 检查锁释放和缓存状态。
-
-### 自测
-
-- 为什么数据库唯一索引不能解决双表半成功？
-- 为什么缓存不应该放在数据库事务内？
-- 事务提交后更新缓存失败怎么办？
-- `@Transactional` 在同类方法自调用时是否生效？
-- ShardingSphere 单库多表能否使用本地事务？
-- 未来拆库后如何替换当前方案？
-
-### 产物
-
-- 事务改造代码。
-- 失败注入测试。
-- 缓存失败实验。
-- `docs/ownership/work/08-transaction-cache.md`。
-
-## 13. 阶段 9：可观测性
-
-### 目标
-
-让系统能回答“发生了什么、为什么发生、影响多大”。
-
-### 指标设计
-
-至少新增：
-
-```text
-shortlink_redirect_total{result="cache_hit|db_reload|bloom_reject|not_found|error"}
-shortlink_redirect_duration
-shortlink_cache_load_total{result="success|failure"}
-shortlink_stats_publish_total{result="success|failure"}
-shortlink_stats_consume_total{result="success|duplicate|retry|dead_letter"}
-shortlink_stats_consume_duration
-```
-
-### 任务
-
-1. 接入 Micrometer 与 Prometheus 端点。
-2. 为跳转结果和耗时加指标。
-3. 为缓存回源加指标。
-4. 为 MQ 发送成功、失败加回调指标。
-5. 为消费成功、重复、重试和死信加指标。
-6. 用日志关联 `eventId`、`fullShortUrl` 和 `gid`。
-7. 给指标设计展示方式，不一定需要完整 Grafana 大屏。
-
-### 实验
-
-- 正常缓存命中。
-- 缓存回源。
-- 无效短码。
-- MQ 发送失败。
-- 重复消息。
-- 双重表回滚。
-
-每个实验都应改变至少一个指标。
-
-### 自测
-
-- Counter 和 Gauge 有什么区别？
-- 为什么 P99 比平均值更适合发现长尾？
-- 指标标签为什么不能随便使用高基数字段？
-- 只能看 CPU 为什么不足以定位缓存问题？
-
-### 产物
-
-- `/actuator/prometheus` 指标截图。
-- 指标与实验对应表。
-- `docs/ownership/work/09-observability.md`。
-
-## 14. 阶段 10：压测、简历和面试
-
-### 压测准备
-
-1. 固定 JDK、JVM、MySQL、Redis 和应用部署。
-2. 创建足够多的测试短链，避免测试数据碰撞。
-3. 跳转测试关闭自动跟随重定向。
-4. 创建和跳转分开测试。
-5. Redis Stream 和 RocketMQ 版本使用相同机器和参数。
-6. 记录预热、线程数、Ramp-up、循环数、持续时间。
-
-### 必须记录
-
-- QPS。
-- 错误率。
-- P50、P95、P99。
-- CPU、内存。
-- MySQL 连接池。
-- Redis 命中率。
-- RocketMQ 发送失败率、重试和积压。
-- 测试过程中发现的主要瓶颈。
-
-### 简历校准
-
-逐字检查最终简历：
-
-1. 每个技术名词是否能定位源码。
-2. 每个动词是否由本人完成。
-3. 每个性能数字是否能打开原始报告。
-4. 每个“解决、保证、优化”是否有失败场景实验。
-5. 是否清楚标注开源基础和个人二次开发。
-
-### 面试表达
-
-准备三个版本：
-
-- 3 分钟：业务问题、主链路、个人改造、结果。
-- 8 分钟：加入存储、消息、一致性和失败处理。
-- 白板：从请求入口画到数据库、Redis、RocketMQ 和指标。
-
-每条简历声明准备五层：
-
-1. 是什么。
-2. 为什么需要。
-3. 如何实现。
-4. 删除或故障会怎样。
-5. 替代方案和个人证据。
-
-### 模拟面试
-
-按四轮进行：
-
-1. 简历逐词追问。
-2. RocketMQ 与幂等专项。
-3. 缓存与分片专项。
-4. 完整 45 分钟项目面。
-
-每次模拟后只记录三类问题：
-
-- 事实错误。
-- 因果链缺失。
-- 没有实验证据。
-
-## 15. 实验记录模板
-
-每个实验都使用相同模板：
-
-```text
-实验编号：
-日期：
-代码分支与 commit：
-环境：
-目标：
-前置条件：
-操作步骤：
-预期结果：
-实际结果：
-关键日志：
-数据库变化：
-Redis/MQ/指标变化：
-失败原因：
-结论：
-这个结果支持简历中的哪句话：
-```
-
-## 16. 阶段完成状态表
-
-| 阶段 | 核心产出 | 完成 |
+| 单元 | 核心产物 | 状态 |
 |---|---|---|
-| 0 环境基线 | 正常创建、跳转和统计 | [ ] |
-| 1 系统架构 | 部署图、鉴权图 | [ ] |
-| 2 数据路由 | 分片推导、SQL 日志 | [ ] |
-| 3 创建链路 | 创建时序图、缺陷分析 | [ ] |
-| 4 跳转缓存 | 命中、回源、穿透实验 | [ ] |
-| 5 一致性 | 修改、回收站、迁移、读写锁 | [ ] |
-| 6 RocketMQ | 生产、消费、积压、失败 | [ ] |
-| 7 幂等 | 重复投递只落库一次 | [ ] |
-| 8 事务 | 双表回滚、事务后缓存 | [ ] |
-| 9 观测 | 指标与实验对应 | [ ] |
-| 10 面试 | 数据、简历、模拟面试 | [ ] |
+| 0 运行基线 | 构建、启动和端到端验证 | 已完成，`910dddf` |
+| 1 核心业务与请求链路 | 创建、跳转业务链路图 | 进行中 |
+| 2 分片与跳转路由 | 路由表和 SQL | 未开始 |
+| 3 创建与唯一性 | 创建流程和并发唯一性 | 未开始 |
+| 4 跳转与缓存保护 | 缓存分支实验 | 未开始 |
+| 5 一致性与事务 | 回滚和缓存一致性 | 未开始 |
+| 6 消息可靠性与幂等 | MQ 与重复消费证据 | 进行中：RocketMQ 基础收发通过，业务 E2E 待验证 |
+| 7 指标与性能 | 指标和 JMeter 报告 | 未开始 |
 
-## 17. 最终通过标准
+## 13. 最终通过标准
 
-1. 改造前基线可复现。
-2. RocketMQ 替换是真实完成，不是只增加依赖。
-3. 重试、死信、重复消费和发送失败都可演示。
-4. 数据库幂等实验覆盖 Redis 缓存清空的情况。
-5. 双表失败回滚和事务后缓存有自动化测试。
-6. 指标能解释一次真实请求和一次故障。
-7. 压测数字来自本人环境。
-8. 简历没有虚构原创范围或未测得指标。
-9. 能连续回答 30 个以上追问。
-10. 能在 45 分钟模拟面试中保持回答有代码、因果和证据。
-
+1. 每个主题都能从简历原句自然引出问题和回答。
+2. 每个主问题都有源码、实验或指标证据。
+3. 不把内部模块名、类名和方法名当作面试问题起点。
+4. RocketMQ、幂等、事务和压测均在完成后才写入最终简历。
+5. 能区分当前方案解决的问题和仍存在的局限。
+6. 能在 45 分钟连续追问中保持回答有业务、有设计、有证据、有边界。
