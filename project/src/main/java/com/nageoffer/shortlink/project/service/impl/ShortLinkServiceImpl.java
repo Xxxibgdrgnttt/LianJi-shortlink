@@ -51,6 +51,7 @@ import com.nageoffer.shortlink.project.mq.producer.ShortLinkStatsSaveProducer;
 import com.nageoffer.shortlink.project.service.ShortLinkService;
 import com.nageoffer.shortlink.project.toolkit.HashUtil;
 import com.nageoffer.shortlink.project.toolkit.LinkUtil;
+import com.nageoffer.shortlink.project.toolkit.TransactionUtil;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.Cookie;
@@ -71,8 +72,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -166,6 +165,7 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
                 .build();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     @Override
     public ShortLinkCreateRespDTO createShortLinkByLock(ShortLinkCreateReqDTO requestParam) {
         verificationWhitelist(requestParam.getOriginUrl());
@@ -206,13 +206,9 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
             } catch (DuplicateKeyException ex) {
                 throw new ServiceException(String.format("短链接：%s 生成重复", fullShortUrl));
             }
-            stringRedisTemplate.opsForValue().set(
-                    String.format(GOTO_SHORT_LINK_KEY, fullShortUrl),
-                    requestParam.getOriginUrl(),
-                    LinkUtil.getLinkCacheValidTime(requestParam.getValidDate()), TimeUnit.MILLISECONDS
-            );
+            refreshShortLinkCacheAfterCommit(fullShortUrl, requestParam);
         } finally {
-            lock.unlock();
+            TransactionUtil.unlockAfterCompletion(lock);
         }
         return ShortLinkCreateRespDTO.builder()
                 .fullShortUrl("http://" + fullShortUrl)
@@ -323,20 +319,14 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
                 shortLinkGotoDO.setGid(requestParam.getGid());
                 shortLinkGotoMapper.insert(shortLinkGotoDO);
             } finally {
-                rLock.unlock();
+                TransactionUtil.unlockAfterCompletion(rLock);
             }
         }
         // 短链接如何保障缓存和数据库一致性？详情查看：https://nageoffer.com/shortlink/question
         if (!Objects.equals(hasShortLinkDO.getValidDateType(), requestParam.getValidDateType())
                 || !Objects.equals(hasShortLinkDO.getValidDate(), requestParam.getValidDate())
                 || !Objects.equals(hasShortLinkDO.getOriginUrl(), requestParam.getOriginUrl())) {
-            stringRedisTemplate.delete(String.format(GOTO_SHORT_LINK_KEY, requestParam.getFullShortUrl()));
-            Date currentDate = new Date();
-            if (hasShortLinkDO.getValidDate() != null && hasShortLinkDO.getValidDate().before(currentDate)) {
-                if (Objects.equals(requestParam.getValidDateType(), VailDateTypeEnum.PERMANENT.getType()) || requestParam.getValidDate().after(currentDate)) {
-                    stringRedisTemplate.delete(String.format(GOTO_IS_NULL_SHORT_LINK_KEY, requestParam.getFullShortUrl()));
-                }
-            }
+            invalidateShortLinkCacheAfterCommit(requestParam.getFullShortUrl(), hasShortLinkDO, requestParam);
         }
     }
 
@@ -490,16 +480,7 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
     }
 
     private void refreshShortLinkCacheAfterCommit(String fullShortUrl, ShortLinkCreateReqDTO requestParam) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            refreshShortLinkCache(fullShortUrl, requestParam);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                refreshShortLinkCache(fullShortUrl, requestParam);
-            }
-        });
+        TransactionUtil.executeAfterCommit(() -> refreshShortLinkCache(fullShortUrl, requestParam));
     }
 
     private void refreshShortLinkCache(String fullShortUrl, ShortLinkCreateReqDTO requestParam) {
@@ -517,6 +498,29 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
         } catch (Exception ex) {
             log.error("短链接创建后 Bloom Filter 写入失败，fullShortUrl={}", fullShortUrl, ex);
         }
+    }
+
+    private void invalidateShortLinkCacheAfterCommit(String fullShortUrl,
+                                                     ShortLinkDO originalShortLink,
+                                                     ShortLinkUpdateReqDTO requestParam) {
+        TransactionUtil.executeAfterCommit(() -> {
+            try {
+                stringRedisTemplate.delete(String.format(GOTO_SHORT_LINK_KEY, fullShortUrl));
+            } catch (Exception ex) {
+                log.error("短链接修改后删除普通缓存失败，fullShortUrl={}", fullShortUrl, ex);
+            }
+            Date currentDate = new Date();
+            if (originalShortLink.getValidDate() != null && originalShortLink.getValidDate().before(currentDate)) {
+                if (Objects.equals(requestParam.getValidDateType(), VailDateTypeEnum.PERMANENT.getType())
+                        || requestParam.getValidDate() != null && requestParam.getValidDate().after(currentDate)) {
+                    try {
+                        stringRedisTemplate.delete(String.format(GOTO_IS_NULL_SHORT_LINK_KEY, fullShortUrl));
+                    } catch (Exception ex) {
+                        log.error("短链接修改后删除空值缓存失败，fullShortUrl={}", fullShortUrl, ex);
+                    }
+                }
+            }
+        });
     }
 
     private String generateSuffix(ShortLinkCreateReqDTO requestParam) {

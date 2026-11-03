@@ -45,6 +45,7 @@ import com.nageoffer.shortlink.project.dao.mapper.LinkStatsTodayMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkGotoMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkMapper;
 import com.nageoffer.shortlink.project.dto.biz.ShortLinkStatsRecordDTO;
+import com.nageoffer.shortlink.project.toolkit.TransactionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -187,7 +188,7 @@ public class ShortLinkStatsPersistenceHandler {
                     .build();
             linkStatsTodayMapper.shortLinkTodayState(linkStatsTodayDO);
         } finally {
-            rLock.unlock();
+            TransactionUtil.unlockAfterCompletion(rLock);
         }
     }
 }
