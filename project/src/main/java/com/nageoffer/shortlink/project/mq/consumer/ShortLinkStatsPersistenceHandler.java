@@ -32,6 +32,7 @@ import com.nageoffer.shortlink.project.dao.entity.LinkDeviceStatsDO;
 import com.nageoffer.shortlink.project.dao.entity.LinkLocaleStatsDO;
 import com.nageoffer.shortlink.project.dao.entity.LinkNetworkStatsDO;
 import com.nageoffer.shortlink.project.dao.entity.LinkOsStatsDO;
+import com.nageoffer.shortlink.project.dao.entity.LinkStatsEventDO;
 import com.nageoffer.shortlink.project.dao.entity.LinkStatsTodayDO;
 import com.nageoffer.shortlink.project.dao.entity.ShortLinkGotoDO;
 import com.nageoffer.shortlink.project.dao.mapper.LinkAccessLogsMapper;
@@ -41,6 +42,7 @@ import com.nageoffer.shortlink.project.dao.mapper.LinkDeviceStatsMapper;
 import com.nageoffer.shortlink.project.dao.mapper.LinkLocaleStatsMapper;
 import com.nageoffer.shortlink.project.dao.mapper.LinkNetworkStatsMapper;
 import com.nageoffer.shortlink.project.dao.mapper.LinkOsStatsMapper;
+import com.nageoffer.shortlink.project.dao.mapper.LinkStatsEventMapper;
 import com.nageoffer.shortlink.project.dao.mapper.LinkStatsTodayMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkGotoMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkMapper;
@@ -52,6 +54,7 @@ import org.redisson.api.RLock;
 import org.redisson.api.RReadWriteLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -81,17 +84,32 @@ public class ShortLinkStatsPersistenceHandler {
     private final LinkDeviceStatsMapper linkDeviceStatsMapper;
     private final LinkNetworkStatsMapper linkNetworkStatsMapper;
     private final LinkStatsTodayMapper linkStatsTodayMapper;
+    private final LinkStatsEventMapper linkStatsEventMapper;
 
     @Value("${short-link.stats.locale.amap-key}")
     private String statsLocaleAmapKey;
 
     @Transactional(rollbackFor = Exception.class)
-    public void actualSaveShortLinkStats(ShortLinkStatsRecordDTO statsRecord) {
+    public boolean actualSaveShortLinkStats(ShortLinkStatsRecordDTO statsRecord) {
+        if (StrUtil.isBlank(statsRecord.getEventId())) {
+            throw new IllegalArgumentException("短链接统计消息缺少 eventId");
+        }
         String fullShortUrl = statsRecord.getFullShortUrl();
         RReadWriteLock readWriteLock = redissonClient.getReadWriteLock(String.format(LOCK_GID_UPDATE_KEY, fullShortUrl));
         RLock rLock = readWriteLock.readLock();
         rLock.lock();
         try {
+            try {
+                linkStatsEventMapper.insert(LinkStatsEventDO.builder()
+                        .eventId(statsRecord.getEventId())
+                        .fullShortUrl(fullShortUrl)
+                        .eventTime(statsRecord.getCurrentDate())
+                        .build());
+            } catch (DuplicateKeyException ex) {
+                log.info("跳过已处理的短链接统计事件，eventId={}, fullShortUrl={}",
+                        statsRecord.getEventId(), fullShortUrl);
+                return false;
+            }
             LambdaQueryWrapper<ShortLinkGotoDO> queryWrapper = Wrappers.lambdaQuery(ShortLinkGotoDO.class)
                     .eq(ShortLinkGotoDO::getFullShortUrl, fullShortUrl);
             ShortLinkGotoDO shortLinkGotoDO = shortLinkGotoMapper.selectOne(queryWrapper);
@@ -190,5 +208,6 @@ public class ShortLinkStatsPersistenceHandler {
         } finally {
             TransactionUtil.unlockAfterCompletion(rLock);
         }
+        return true;
     }
 }

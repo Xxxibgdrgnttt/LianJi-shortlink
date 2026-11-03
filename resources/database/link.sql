@@ -681,6 +681,16 @@ CREATE TABLE `t_link_access_stats`
     UNIQUE KEY `idx_unique_access_stats` (`full_short_url`,`date`,`hour`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE `t_link_stats_event`
+(
+    `event_id`       varchar(64) NOT NULL COMMENT '统计事件唯一ID',
+    `full_short_url` varchar(128) NOT NULL COMMENT '完整短链接',
+    `event_time`     datetime    NOT NULL COMMENT '事件发生时间',
+    `create_time`    datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`event_id`),
+    KEY `idx_link_time` (`full_short_url`, `event_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE `t_link_browser_stats`
 (
     `id`             bigint(20) NOT NULL AUTO_INCREMENT COMMENT 'ID',

@@ -61,10 +61,10 @@ public class ShortLinkStatsSaveRocketMQConsumer implements RocketMQListener<Stri
             throw new ServiceException("统计事件尚未处理完成，触发 RocketMQ 重试");
         }
         try {
-            statsPersistenceHandler.actualSaveShortLinkStats(statsRecord);
+            boolean processed = statsPersistenceHandler.actualSaveShortLinkStats(statsRecord);
             messageQueueIdempotentHandler.setAccomplish(eventId);
-            log.info("短链接统计事件消费成功，eventId={}, fullShortUrl={}",
-                    eventId, statsRecord.getFullShortUrl());
+            log.info("短链接统计事件消费成功，eventId={}, fullShortUrl={}, processed={}",
+                    eventId, statsRecord.getFullShortUrl(), processed);
         } catch (Throwable ex) {
             messageQueueIdempotentHandler.delMessageProcessed(eventId);
             log.error("短链接统计事件消费失败，eventId={}, fullShortUrl={}",
