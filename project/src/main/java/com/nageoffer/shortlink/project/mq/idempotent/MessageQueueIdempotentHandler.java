@@ -17,6 +17,7 @@
 
 package com.nageoffer.shortlink.project.mq.idempotent;
 
+import com.nageoffer.shortlink.project.monitor.ShortLinkMetrics;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 public class MessageQueueIdempotentHandler {
 
     private final StringRedisTemplate stringRedisTemplate;
+    private final ShortLinkMetrics shortLinkMetrics;
 
     private static final String IDEMPOTENT_KEY_PREFIX = "short-link:idempotent:";
 
@@ -44,7 +46,11 @@ public class MessageQueueIdempotentHandler {
      */
     public boolean isMessageBeingConsumed(String messageId) {
         String key = IDEMPOTENT_KEY_PREFIX + messageId;
-        return Boolean.FALSE.equals(stringRedisTemplate.opsForValue().setIfAbsent(key, "0", 2, TimeUnit.MINUTES));
+        boolean beingConsumed = Boolean.FALSE.equals(stringRedisTemplate.opsForValue().setIfAbsent(key, "0", 2, TimeUnit.MINUTES));
+        if (beingConsumed) {
+            shortLinkMetrics.recordDuplicateConsumption("redis");
+        }
+        return beingConsumed;
     }
 
     /**

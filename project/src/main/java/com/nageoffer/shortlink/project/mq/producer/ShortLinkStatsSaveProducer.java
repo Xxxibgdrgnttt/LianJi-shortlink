@@ -20,6 +20,7 @@ package com.nageoffer.shortlink.project.mq.producer;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson2.JSON;
 import com.nageoffer.shortlink.project.dto.biz.ShortLinkStatsRecordDTO;
+import com.nageoffer.shortlink.project.monitor.ShortLinkMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.producer.SendCallback;
@@ -47,6 +48,7 @@ public class ShortLinkStatsSaveProducer {
 
     private final StringRedisTemplate stringRedisTemplate;
     private final RocketMQTemplate rocketMQTemplate;
+    private final ShortLinkMetrics shortLinkMetrics;
 
     @Value("${short-link.stats.mq.type:rocketmq}")
     private String messageQueueType;
@@ -87,11 +89,13 @@ public class ShortLinkStatsSaveProducer {
 
                 @Override
                 public void onException(Throwable throwable) {
+                    shortLinkMetrics.recordMessageSendFailure("callback");
                     log.error("短链接统计事件发送失败，eventId={}, fullShortUrl={}",
                             statsRecord.getEventId(), statsRecord.getFullShortUrl(), throwable);
                 }
             }, sendTimeout);
         } catch (Exception ex) {
+            shortLinkMetrics.recordMessageSendFailure("submit");
             log.error("短链接统计事件提交异步发送失败，eventId={}, fullShortUrl={}",
                     statsRecord.getEventId(), statsRecord.getFullShortUrl(), ex);
         }

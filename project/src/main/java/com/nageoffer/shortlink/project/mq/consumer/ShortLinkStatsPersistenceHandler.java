@@ -47,6 +47,7 @@ import com.nageoffer.shortlink.project.dao.mapper.LinkStatsTodayMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkGotoMapper;
 import com.nageoffer.shortlink.project.dao.mapper.ShortLinkMapper;
 import com.nageoffer.shortlink.project.dto.biz.ShortLinkStatsRecordDTO;
+import com.nageoffer.shortlink.project.monitor.ShortLinkMetrics;
 import com.nageoffer.shortlink.project.toolkit.TransactionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -85,6 +86,7 @@ public class ShortLinkStatsPersistenceHandler {
     private final LinkNetworkStatsMapper linkNetworkStatsMapper;
     private final LinkStatsTodayMapper linkStatsTodayMapper;
     private final LinkStatsEventMapper linkStatsEventMapper;
+    private final ShortLinkMetrics shortLinkMetrics;
 
     @Value("${short-link.stats.locale.amap-key}")
     private String statsLocaleAmapKey;
@@ -106,6 +108,7 @@ public class ShortLinkStatsPersistenceHandler {
                         .eventTime(statsRecord.getCurrentDate())
                         .build());
             } catch (DuplicateKeyException ex) {
+                shortLinkMetrics.recordDuplicateConsumption("database");
                 log.info("跳过已处理的短链接统计事件，eventId={}, fullShortUrl={}",
                         statsRecord.getEventId(), fullShortUrl);
                 return false;
