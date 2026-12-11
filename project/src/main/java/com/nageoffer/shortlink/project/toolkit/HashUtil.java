@@ -31,20 +31,21 @@ public class HashUtil {
             'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'
     };
     private static final int SIZE = CHARS.length;
+    private static final long BASE62_7_SPACE = 3_521_614_606_208L; // 62^7
 
     private static String convertDecToBase62(long num) {
         StringBuilder sb = new StringBuilder();
-        while (num > 0) {
+        do {
             int i = (int) (num % SIZE);
             sb.append(CHARS[i]);
             num /= SIZE;
-        }
+        } while (num > 0);
         return sb.reverse().toString();
     }
 
     public static String hashToBase62(String str) {
-        int i = MurmurHash.hash32(str);
-        long num = i < 0 ? Integer.MAX_VALUE - (long) i : i;
+        long hash64 = MurmurHash.hash64(str);
+        long num = Long.remainderUnsigned(hash64, BASE62_7_SPACE);
         return convertDecToBase62(num);
     }
 }
