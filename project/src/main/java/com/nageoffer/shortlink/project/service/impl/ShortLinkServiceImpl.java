@@ -150,10 +150,13 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
                     .favicon(favicon)
                     .build();
             try {
-                // 直接落库依靠数据库唯一索引兜底，冲突时更换随机盐重试
+                // 布隆过滤器前置去重后，再由数据库唯一索引兜底，冲突时补写布隆过滤器并更换随机盐重试
                 baseMapper.insert(shortLinkDO);
                 break;
             } catch (DuplicateKeyException ex) {
+                if (!shortUriCreateCachePenetrationBloomFilter.contains(fullShortUrl)) {
+                    shortUriCreateCachePenetrationBloomFilter.add(fullShortUrl);
+                }
                 if (attempt == maxRetries - 1) {
                     throw new ServiceException(String.format("短链接：%s 生成重复", fullShortUrl));
                 }
@@ -556,8 +559,22 @@ public class ShortLinkServiceImpl extends ServiceImpl<ShortLinkMapper, ShortLink
     }
 
     private String generateSuffix(ShortLinkCreateReqDTO requestParam) {
-        String originUrl = requestParam.getOriginUrl() + UUID.randomUUID();
-        return HashUtil.hashToBase62(originUrl);
+        int customGenerateCount = 0;
+        String shorUri;
+        while (true) {
+            if (customGenerateCount > 10) {
+                throw new ServiceException("短链接频繁生成，请稍后再试");
+            }
+            String originUrl = requestParam.getOriginUrl();
+            originUrl += UUID.randomUUID().toString();
+            // 短链接哈希算法生成冲突问题如何解决？详情查看：https://nageoffer.com/shortlink/question
+            shorUri = HashUtil.hashToBase62(originUrl);
+            if (!shortUriCreateCachePenetrationBloomFilter.contains(createShortLinkDefaultDomain + "/" + shorUri)) {
+                break;
+            }
+            customGenerateCount++;
+        }
+        return shorUri;
     }
 
     private String generateSuffixByLock(ShortLinkCreateReqDTO requestParam) {
